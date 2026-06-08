@@ -22,7 +22,7 @@ export default function RapporterPage() {
       <PageHeader title="Rapporter" description="Resultat- och balansräkning, beräknad ur alla bokförda verifikat." />
 
       {/* Tabs (Base style: active = black text + 3px black underline) */}
-      <div className="mb-5 flex gap-6 border-b border-gray-100">
+      <div className="mb-5 flex gap-6 border-b border-border">
         {(
           [
             ["resultat", "Resultaträkning"],
@@ -58,16 +58,16 @@ export default function RapporterPage() {
 
 function GroupBlock({ group }: { group: ReportGroup }) {
   return (
-    <div className="border-b border-gray-50 last:border-0">
+    <div className="border-b border-border-subtle last:border-0">
       <div className="flex items-center justify-between px-5 pb-1 pt-4">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">{group.group}</h4>
+        <h4 className="text-[11px] font-semibold uppercase tracking-wide text-content-tertiary">{group.group}</h4>
         <span className="tnum text-xs font-semibold text-content-secondary">{eur(group.total)}</span>
       </div>
       <ul>
         {group.lines.map((l) => (
           <li key={l.account} className="flex items-center justify-between px-5 py-1.5 text-sm">
             <span className="text-content-secondary">
-              <span className="tnum text-gray-400">{l.account}</span> {l.name}
+              <span className="tnum text-content-tertiary">{l.account}</span> {l.name}
             </span>
             <span className="tnum text-content">{eur(l.amount)}</span>
           </li>
@@ -84,7 +84,7 @@ function IncomeStatement({ data }: { data: Reports }) {
       {groups.map((g) => (
         <GroupBlock key={g.group} group={g} />
       ))}
-      <div className="flex items-center justify-between border-t-2 border-gray-100 px-5 py-4">
+      <div className="flex items-center justify-between border-t-2 border-border px-5 py-4">
         <span className="text-sm font-semibold text-content">Tilikauden tulos · Räkenskapsperiodens resultat</span>
         <span className={`tnum text-base font-semibold ${result >= 0 ? "text-positive" : "text-negative"}`}>
           {eur(result)}
@@ -101,13 +101,13 @@ function BalanceSheet({ data }: { data: Reports }) {
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Vastaavaa */}
         <Card>
-          <div className="border-b border-gray-100 px-5 py-3">
+          <div className="border-b border-border px-5 py-3">
             <h3 className="text-sm font-semibold text-content">Vastaavaa · Aktiva</h3>
           </div>
           {b.assets.map((g) => (
             <GroupBlock key={g.group} group={g} />
           ))}
-          <div className="flex items-center justify-between border-t-2 border-gray-100 px-5 py-3">
+          <div className="flex items-center justify-between border-t-2 border-border px-5 py-3">
             <span className="text-sm font-semibold text-content">Summa aktiva</span>
             <span className="tnum text-sm font-semibold text-content">{eur(b.assetsTotal)}</span>
           </div>
@@ -115,20 +115,20 @@ function BalanceSheet({ data }: { data: Reports }) {
 
         {/* Vastattavaa */}
         <Card>
-          <div className="border-b border-gray-100 px-5 py-3">
+          <div className="border-b border-border px-5 py-3">
             <h3 className="text-sm font-semibold text-content">Vastattavaa · Passiva</h3>
           </div>
           {b.liabilitiesEquity.map((g) => (
             <GroupBlock key={g.group} group={g} />
           ))}
           {/* Period result folded into equity */}
-          <div className="border-b border-gray-50">
+          <div className="border-b border-border-subtle">
             <div className="flex items-center justify-between px-5 py-2.5 text-sm">
               <span className="text-content-secondary">Tilikauden tulos (eget kapital)</span>
               <span className="tnum text-content">{eur(b.result)}</span>
             </div>
           </div>
-          <div className="flex items-center justify-between border-t-2 border-gray-100 px-5 py-3">
+          <div className="flex items-center justify-between border-t-2 border-border px-5 py-3">
             <span className="text-sm font-semibold text-content">Summa passiva</span>
             <span className="tnum text-sm font-semibold text-content">{eur(b.liabilitiesEquityTotal)}</span>
           </div>

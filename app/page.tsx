@@ -40,7 +40,7 @@ export default function OverviewPage() {
       </div>
 
       <Card className="mt-6">
-        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3">
+        <div className="flex items-center justify-between border-b border-border px-5 py-3">
           <h3 className="text-sm font-semibold text-content">Senaste verifikat</h3>
           <Link href="/verifikat" className="text-xs font-medium text-accent hover:underline">
             Visa alla

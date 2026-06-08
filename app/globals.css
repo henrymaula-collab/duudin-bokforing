@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Dark mode is driven by a `.dark` class on <html> (set before paint in layout). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Base (Uber) design tokens — see docs/base-design-tokens.md */
 @theme {
   /* Gray ramp (Base values) */
@@ -24,10 +27,17 @@
   --color-warning: #f6bc2f;
   --color-warning-content: #9f6402;
 
-  /* Semantic content tokens */
+  /* Semantic content tokens (text) */
   --color-content: #000000;
   --color-content-secondary: #4b4b4b;
   --color-content-tertiary: #5e5e5e;
+
+  /* Semantic surface tokens (theme-aware — flipped under .dark below) */
+  --color-page: #f3f3f3;          /* app background (was gray-50) */
+  --color-surface: #ffffff;       /* cards, sidebar, topbar (was white) */
+  --color-surface-muted: #f3f3f3; /* inputs, fills, hover, table headers */
+  --color-border: #e8e8e8;        /* default border (was gray-100) */
+  --color-border-subtle: #f3f3f3; /* faint border (was gray-50) */
 
   /* Fonts */
   --font-sans: "UberMoveText", system-ui, "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -41,12 +51,67 @@
   color-scheme: light;
 }
 
+/* ── Dark theme — premium near-black surfaces, light content ─────────────── */
+.dark {
+  color-scheme: dark;
+
+  --color-content: #f4f4f5;
+  --color-content-secondary: #b4b4b8;
+  --color-content-tertiary: #8a8a90;
+
+  --color-page: #0c0c0d;
+  --color-surface: #18181a;
+  --color-surface-muted: #232326;
+  --color-border: #2c2c30;
+  --color-border-subtle: #232326;
+
+  /* Tuned functional backgrounds for dark (badges/banners stay legible) */
+  --color-accent-light: #16263f;
+  --color-positive-light: #11271b;
+  --color-negative-light: #2c1417;
+
+  /* Dark-mode gray ramp: fills/borders/icon greys flip toward dark so the few
+     remaining literal gray-* utilities still read correctly. */
+  --color-gray-50: #232326;
+  --color-gray-100: #2c2c30;
+  --color-gray-200: #34343a;
+  --color-gray-300: #4a4a52;
+  --color-gray-400: #6e6e78;
+  --color-gray-500: #8a8a90;
+  --color-gray-600: #a0a0a6;
+  --color-gray-700: #b4b4b8;
+  --color-gray-800: #d0d0d4;
+  --color-gray-900: #ececef;
+}
+
 html,
 body {
-  background: #ffffff;
-  color: #000000;
+  background: var(--color-page);
+  color: var(--color-content);
   -webkit-font-smoothing: antialiased;
   font-family: var(--font-sans);
+}
+
+/* The printable invoice is a paper document — pin it to LIGHT in every theme
+   (white background, black text) so it prints correctly and reads as a real
+   invoice even when the app is in dark mode. */
+#invoice {
+  --color-content: #000000;
+  --color-content-secondary: #4b4b4b;
+  --color-content-tertiary: #5e5e5e;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f3f3f3;
+  --color-border: #e8e8e8;
+  --color-border-subtle: #f3f3f3;
+  --color-gray-50: #f3f3f3;
+  --color-gray-100: #e8e8e8;
+  --color-gray-200: #dddddd;
+  --color-gray-300: #c6c6c6;
+  --color-gray-400: #a6a6a6;
+  --color-gray-500: #868686;
+  color-scheme: light;
+  background: #ffffff;
+  color: #000000;
 }
 
 /* Tabular figures for money columns */

@@ -16,25 +16,25 @@ export default function ChartPanel({ accounts }: { accounts: Account[] }) {
   }, [accounts]);
 
   return (
-    <div className="rounded-xl border border-stone-200 bg-white shadow-sm">
+    <div className="rounded-xl border border-border bg-surface shadow-sm">
       <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center justify-between px-5 py-3 text-left">
-        <span className="text-sm font-semibold text-stone-800">Kontoplan</span>
-        <span className="text-xs text-stone-400">{accounts.length} konton · {open ? "dölj" : "visa"}</span>
+        <span className="text-sm font-semibold text-content">Kontoplan</span>
+        <span className="text-xs text-content-tertiary">{accounts.length} konton · {open ? "dölj" : "visa"}</span>
       </button>
       {open ? (
-        <div className="space-y-4 border-t border-stone-100 px-5 py-4">
+        <div className="space-y-4 border-t border-border px-5 py-4">
           {groups.map(([group, accs]) => (
             <div key={group}>
-              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-400">{group}</h3>
+              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-content-tertiary">{group}</h3>
               <ul className="space-y-0.5">
                 {accs.map((a) => (
                   <li key={a.number} className="flex justify-between gap-3 text-sm">
-                    <span className="text-stone-700">
-                      <span className="tnum text-stone-400">{a.number}</span> {a.name}
-                      <span className="text-stone-400"> · {a.nameSv}</span>
+                    <span className="text-content-secondary">
+                      <span className="tnum text-content-tertiary">{a.number}</span> {a.name}
+                      <span className="text-content-tertiary"> · {a.nameSv}</span>
                     </span>
                     {a.vatDefault != null ? (
-                      <span className="shrink-0 text-xs text-stone-400">alv {a.vatDefault}%</span>
+                      <span className="shrink-0 text-xs text-content-tertiary">alv {a.vatDefault}%</span>
                     ) : null}
                   </li>
                 ))}

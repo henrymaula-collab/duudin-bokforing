@@ -43,9 +43,9 @@ export default function VoucherProposalCard({
   const confPct = Math.round((draft.confidence ?? 0) * 100);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-stone-100 px-5 py-3">
-        <h2 className="text-sm font-semibold text-stone-800">Konteringsförslag</h2>
+    <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+      <div className="flex items-center justify-between border-b border-border-subtle px-5 py-3">
+        <h2 className="text-sm font-semibold text-content">Konteringsförslag</h2>
         <span
           className={`rounded-full px-2 py-0.5 text-xs font-medium ${
             confPct >= 80 ? "bg-emerald-50 text-emerald-700" : confPct >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"
@@ -60,9 +60,9 @@ export default function VoucherProposalCard({
         <div className="order-2 lg:order-1">
           {previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewUrl} alt="Kvitto" className="max-h-[420px] w-full rounded-lg border border-stone-200 object-contain" />
+            <img src={previewUrl} alt="Kvitto" className="max-h-[420px] w-full rounded-lg border border-border object-contain" />
           ) : (
-            <div className="flex h-32 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-xs text-stone-500">
+            <div className="flex h-32 items-center justify-center rounded-lg border border-border bg-surface-muted text-xs text-content-tertiary">
               PDF — ingen förhandsvisning
             </div>
           )}
@@ -99,9 +99,9 @@ export default function VoucherProposalCard({
           </div>
 
           {/* Entries */}
-          <div className="overflow-hidden rounded-lg border border-stone-200">
+          <div className="overflow-hidden rounded-lg border border-border">
             <table className="w-full text-sm">
-              <thead className="bg-stone-50 text-xs text-stone-500">
+              <thead className="bg-surface-muted text-xs text-content-tertiary">
                 <tr>
                   <th className="px-2 py-1.5 text-left font-medium">Konto</th>
                   <th className="px-2 py-1.5 text-right font-medium">Debet</th>
@@ -111,30 +111,30 @@ export default function VoucherProposalCard({
               </thead>
               <tbody>
                 {draft.entries.map((e, i) => (
-                  <tr key={i} className="border-t border-stone-100">
+                  <tr key={i} className="border-t border-border-subtle">
                     <td className="px-2 py-1.5">
-                      <select className="w-full rounded border border-stone-200 bg-white px-1.5 py-1 text-xs" value={e.account} onChange={(ev) => setAccount(i, Number(ev.target.value))}>
+                      <select className="w-full rounded border border-border bg-surface px-1.5 py-1 text-xs" value={e.account} onChange={(ev) => setAccount(i, Number(ev.target.value))}>
                         {accounts.map((a) => (
                           <option key={a.number} value={a.number}>{a.number} · {a.name}</option>
                         ))}
                       </select>
                     </td>
                     <td className="px-2 py-1.5 text-right">
-                      <input className="tnum w-24 rounded border border-stone-200 px-1.5 py-1 text-right text-xs" value={e.debit || ""} onChange={(ev) => patchEntry(i, { debit: Number(ev.target.value) || 0 })} />
+                      <input className="tnum w-24 rounded border border-border px-1.5 py-1 text-right text-xs" value={e.debit || ""} onChange={(ev) => patchEntry(i, { debit: Number(ev.target.value) || 0 })} />
                     </td>
                     <td className="px-2 py-1.5 text-right">
-                      <input className="tnum w-24 rounded border border-stone-200 px-1.5 py-1 text-right text-xs" value={e.credit || ""} onChange={(ev) => patchEntry(i, { credit: Number(ev.target.value) || 0 })} />
+                      <input className="tnum w-24 rounded border border-border px-1.5 py-1 text-right text-xs" value={e.credit || ""} onChange={(ev) => patchEntry(i, { credit: Number(ev.target.value) || 0 })} />
                     </td>
                     <td className="px-1 text-center">
-                      <button onClick={() => removeRow(i)} className="text-stone-400 hover:text-red-600" title="Ta bort rad">×</button>
+                      <button onClick={() => removeRow(i)} className="text-content-tertiary hover:text-red-600" title="Ta bort rad">×</button>
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t border-stone-200 bg-stone-50 text-xs font-medium">
+                <tr className="border-t border-border bg-surface-muted text-xs font-medium">
                   <td className="px-2 py-1.5">
-                    <button onClick={addRow} className="text-stone-500 hover:text-stone-800">+ rad</button>
+                    <button onClick={addRow} className="text-content-tertiary hover:text-content">+ rad</button>
                   </td>
                   <td className="tnum px-2 py-1.5 text-right">{eur(totals.debit)}</td>
                   <td className="tnum px-2 py-1.5 text-right">{eur(totals.credit)}</td>
@@ -167,11 +167,11 @@ export default function VoucherProposalCard({
                 await onApprove(draft);
                 setSaving(false);
               }}
-              className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-lg bg-content px-4 py-2 text-sm font-medium text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {saving ? "Bokför…" : "Godkänn & bokför"}
             </button>
-            <button onClick={onDiscard} className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50">
+            <button onClick={onDiscard} className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content-secondary hover:bg-surface-muted">
               Förkasta
             </button>
           </div>
@@ -181,12 +181,12 @@ export default function VoucherProposalCard({
   );
 }
 
-const inputCls = "w-full rounded border border-stone-200 bg-white px-2 py-1.5 text-sm focus:border-stone-400 focus:outline-none";
+const inputCls = "w-full rounded border border-border bg-surface px-2 py-1.5 text-sm focus:border-content focus:outline-none";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-medium text-stone-500">{label}</span>
+      <span className="mb-1 block text-xs font-medium text-content-tertiary">{label}</span>
       {children}
     </label>
   );

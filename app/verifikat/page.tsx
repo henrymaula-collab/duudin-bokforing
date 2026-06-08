@@ -45,7 +45,7 @@ export default function VerifikatPage() {
             Inga verifikat ännu.
           </p>
         ) : (
-          <ul className="divide-y divide-gray-100">
+          <ul className="divide-y divide-border">
             {vouchers.map((v) => {
               const isOpen = expanded.has(v.id);
               return (
@@ -54,7 +54,7 @@ export default function VerifikatPage() {
                   <button
                     type="button"
                     onClick={() => toggleRow(v.id)}
-                    className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-3 text-left hover:bg-gray-50 transition-colors"
+                    className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-3 text-left hover:bg-surface-muted transition-colors"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-3">
@@ -80,7 +80,7 @@ export default function VerifikatPage() {
                         {eur(v.total_gross)}
                       </span>
                       <svg
-                        className={`h-4 w-4 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                        className={`h-4 w-4 text-content-tertiary transition-transform ${isOpen ? "rotate-180" : ""}`}
                         fill="none"
                         viewBox="0 0 24 24"
                         stroke="currentColor"
@@ -93,12 +93,12 @@ export default function VerifikatPage() {
 
                   {/* Expanded detail */}
                   {isOpen && (
-                    <div className="border-t border-gray-100 bg-gray-50 px-5 py-4 space-y-4">
+                    <div className="border-t border-border bg-surface-muted px-5 py-4 space-y-4">
                       {/* Double-entry table */}
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                           <thead>
-                            <tr className="border-b border-gray-100">
+                            <tr className="border-b border-border">
                               <th className="pb-2 text-left text-xs font-medium text-content-secondary w-16">
                                 Konto
                               </th>
@@ -113,10 +113,10 @@ export default function VerifikatPage() {
                               </th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-gray-100">
+                          <tbody className="divide-y divide-border">
                             {v.entries.map((e, i) => (
                               <tr key={i}>
-                                <td className="py-1.5 text-xs text-gray-400 tnum">{e.account}</td>
+                                <td className="py-1.5 text-xs text-content-tertiary tnum">{e.account}</td>
                                 <td className="py-1.5 text-sm text-content">{e.account_name}</td>
                                 <td className="tnum py-1.5 text-right text-sm text-content">
                                   {e.debit > 0 ? eur(e.debit) : ""}
@@ -142,7 +142,7 @@ export default function VerifikatPage() {
                             <img
                               src={`/api/receipt-image?file=${encodeURIComponent(v.receipt_path)}`}
                               alt="Kvittobild"
-                              className="w-[120px] rounded-lg border border-gray-100 hover:opacity-80 transition-opacity"
+                              className="w-[120px] rounded-lg border border-border hover:opacity-80 transition-opacity"
                             />
                           </a>
                         </div>

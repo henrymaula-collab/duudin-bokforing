@@ -7,7 +7,7 @@ import { PageHeader, Card, Stat } from "@/components/ui";
 import { eur } from "@/lib/format";
 
 const inputCls =
-  "rounded-lg border-2 border-gray-50 bg-gray-50 px-3 py-2 text-sm focus:border-black focus:bg-white focus:outline-none";
+  "rounded-lg border-2 border-border-subtle bg-surface-muted px-3 py-2 text-sm focus:border-black focus:bg-surface focus:outline-none";
 
 export default function MomsPage() {
   const [data, setData] = useState<VatReport | null>(null);
@@ -63,10 +63,10 @@ export default function MomsPage() {
           </div>
 
           <Card className="mt-6">
-            <div className="border-b border-gray-100 px-5 py-3">
+            <div className="border-b border-border px-5 py-3">
               <h3 className="text-sm font-semibold text-content">Veroilmoitus · Deklarationsunderlag</h3>
             </div>
-            <div className="divide-y divide-gray-50">
+            <div className="divide-y divide-border">
               {data.byRate.length > 0 ? (
                 data.byRate.map((r) => (
                   <Row
@@ -89,7 +89,7 @@ export default function MomsPage() {
                 </span>
               </div>
             </div>
-            <p className="border-t border-gray-100 px-5 py-3 text-xs text-content-tertiary">
+            <p className="border-t border-border px-5 py-3 text-xs text-content-tertiary">
               {data.voucherCount} verifikat ingår. Lämnas in via OmaVero — den här vyn är underlaget.
             </p>
           </Card>
@@ -103,7 +103,7 @@ function NetStat({ net }: { net: number }) {
   const refund = net < 0;
   return (
     <Card className="p-5">
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-400">{refund ? "Återbäring" : "Att betala"}</p>
+      <p className="text-xs font-medium uppercase tracking-wide text-content-tertiary">{refund ? "Återbäring" : "Att betala"}</p>
       <p className={`tnum mt-1.5 text-2xl font-semibold tracking-tight ${refund ? "text-positive" : "text-content"}`}>
         {eur(Math.abs(net))}
       </p>

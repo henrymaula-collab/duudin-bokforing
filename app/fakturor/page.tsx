@@ -38,13 +38,13 @@ const STATUS_LABELS: Record<Invoice["status"], string> = {
 };
 
 const STATUS_CLS: Record<Invoice["status"], string> = {
-  draft: "bg-gray-100 text-gray-500",
+  draft: "bg-surface-muted text-content-tertiary",
   sent: "bg-[#EFF4FE] text-[#276EF1]",
   paid: "bg-[#EAF6ED] text-[#0E8345]",
 };
 
 const inputCls =
-  "w-full rounded-lg border-2 border-gray-50 bg-gray-50 px-3 py-2 text-sm focus:border-black focus:bg-white focus:outline-none transition-colors";
+  "w-full rounded-lg border-2 border-border bg-surface-muted px-3 py-2 text-sm focus:border-content focus:bg-surface focus:outline-none transition-colors";
 const labelCls = "mb-1 block text-xs font-medium text-content-secondary";
 
 // Finnish VAT rates (2026): standard 25,5 %; reduced 13,5 % (was 14 % until 31.12.2025)
@@ -583,18 +583,18 @@ export default function FakturorPage() {
           </div>
 
           {/* Services / price list (collapsed by default) */}
-          <div className="mt-5 rounded-lg border border-gray-100 bg-gray-50/50">
+          <div className="mt-5 rounded-lg border border-border bg-surface-muted/50">
             <button
               type="button"
               onClick={() => setShowServices((v) => !v)}
               className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-content-secondary hover:text-content"
             >
               <span>Tjänster / prislista</span>
-              <span className="text-gray-400">{showServices ? "▴" : "▾"}</span>
+              <span className="text-content-tertiary">{showServices ? "▴" : "▾"}</span>
             </button>
 
             {showServices && (
-              <div className="border-t border-gray-100 px-3 py-3">
+              <div className="border-t border-border px-3 py-3">
                 {/* Clickable service chips */}
                 {services.length === 0 ? (
                   <p className="text-xs text-content-tertiary">Inga tjänster sparade ännu.</p>
@@ -603,7 +603,7 @@ export default function FakturorPage() {
                     {services.map((s) => (
                       <span
                         key={s.id}
-                        className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white py-1 pl-3 pr-1 text-xs"
+                        className="inline-flex items-center gap-1 rounded-full border border-border bg-surface py-1 pl-3 pr-1 text-xs"
                       >
                         <button
                           type="button"
@@ -619,7 +619,7 @@ export default function FakturorPage() {
                         <button
                           type="button"
                           onClick={() => handleDeleteService(s)}
-                          className="rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-[#DE1135]"
+                          className="rounded p-0.5 text-content-tertiary hover:bg-surface-muted hover:text-[#DE1135]"
                           title="Ta bort tjänst"
                         >
                           ×
@@ -669,7 +669,7 @@ export default function FakturorPage() {
                     type="button"
                     onClick={handleCreateService}
                     disabled={savingService}
-                    className="rounded-lg bg-black px-3 py-2 text-xs font-medium text-white transition hover:bg-gray-900 disabled:opacity-40"
+                    className="rounded-lg bg-content px-3 py-2 text-xs font-medium text-surface transition hover:opacity-90 disabled:opacity-40"
                   >
                     {savingService ? "Sparar…" : "Ny tjänst"}
                   </button>
@@ -685,7 +685,7 @@ export default function FakturorPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-gray-100">
+                  <tr className="border-b border-border">
                     <th className="pb-2 text-left text-xs font-medium text-content-secondary">Beskrivning</th>
                     <th className="w-20 pb-2 text-right text-xs font-medium text-content-secondary">Antal</th>
                     <th className="w-28 pb-2 text-right text-xs font-medium text-content-secondary">À-pris</th>
@@ -694,7 +694,7 @@ export default function FakturorPage() {
                     <th className="w-8 pb-2" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
+                <tbody className="divide-y divide-border">
                   {lines.map((line, i) => {
                     const lineGross = line.quantity * line.unit_price * (1 + line.vat_rate / 100);
                     return (
@@ -749,7 +749,7 @@ export default function FakturorPage() {
                             <button
                               type="button"
                               onClick={() => removeLine(i)}
-                              className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-content-secondary"
+                              className="rounded p-1 text-content-tertiary hover:bg-surface-muted hover:text-content-secondary"
                               title="Ta bort rad"
                             >
                               ×
@@ -783,7 +783,7 @@ export default function FakturorPage() {
                 <span>Moms</span>
                 <span className="tnum">{eur(formTotals.vat)}</span>
               </div>
-              <div className="flex justify-between border-t border-gray-100 pt-1 font-semibold text-content">
+              <div className="flex justify-between border-t border-border pt-1 font-semibold text-content">
                 <span>Summa</span>
                 <span className="tnum">{eur(formTotals.gross)}</span>
               </div>
@@ -821,7 +821,7 @@ export default function FakturorPage() {
                 setShowForm(false);
                 window.history.replaceState({}, "", "/fakturor");
               }}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-content-secondary hover:bg-gray-50 transition-colors"
+              className="rounded-lg px-4 py-2 text-sm font-medium text-content-secondary hover:bg-surface-muted transition-colors"
             >
               Avbryt
             </button>
@@ -840,7 +840,7 @@ export default function FakturorPage() {
         ) : (
           <>
             {/* Table header */}
-            <div className="hidden border-b border-gray-100 px-5 py-2 sm:grid sm:grid-cols-[80px_1fr_140px_120px_100px] sm:gap-4">
+            <div className="hidden border-b border-border px-5 py-2 sm:grid sm:grid-cols-[80px_1fr_140px_120px_100px] sm:gap-4">
               <span className="text-xs font-medium text-content-secondary">Nr</span>
               <span className="text-xs font-medium text-content-secondary">Kund</span>
               <span className="text-xs font-medium text-content-secondary">Fakturadatum</span>
@@ -848,12 +848,12 @@ export default function FakturorPage() {
               <span className="text-xs font-medium text-content-secondary">Status</span>
             </div>
 
-            <ul className="divide-y divide-gray-100">
+            <ul className="divide-y divide-border">
               {invoices.map((inv) => (
                 <li key={inv.id}>
                   <Link
                     href={`/fakturor/${inv.id}`}
-                    className="flex flex-col gap-1 px-5 py-3 transition-colors hover:bg-gray-50 sm:grid sm:grid-cols-[80px_1fr_140px_120px_100px] sm:items-center sm:gap-4"
+                    className="flex flex-col gap-1 px-5 py-3 transition-colors hover:bg-surface-muted sm:grid sm:grid-cols-[80px_1fr_140px_120px_100px] sm:items-center sm:gap-4"
                   >
                     <span className="tnum text-sm font-medium text-content">#{inv.number}</span>
                     <span className="truncate text-sm text-content">{inv.customer_name}</span>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV } from "@/lib/nav";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -40,9 +41,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className="min-h-screen bg-page text-content">
       {/* Sidebar */}
-      <aside className="fixed inset-y-0 left-0 flex w-60 flex-col border-r border-gray-50 bg-white">
+      <aside className="fixed inset-y-0 left-0 flex w-60 flex-col border-r border-border-subtle bg-surface">
         <div className="flex h-14 items-center px-5">
           {logoPath ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -58,7 +59,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <nav className="flex-1 overflow-y-auto px-3 py-2">
           {sections.map((section) => (
             <div key={section} className="mb-4">
-              <p className="px-3 pb-1.5 pt-2 text-[11px] font-medium uppercase tracking-wider text-gray-400">
+              <p className="px-3 pb-1.5 pt-2 text-[11px] font-medium uppercase tracking-wider text-content-tertiary">
                 {section}
               </p>
               <ul className="space-y-0.5">
@@ -71,11 +72,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         href={n.href}
                         className={`group flex items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-[14px] transition ${
                           on
-                            ? "border-black bg-gray-50 font-medium text-black"
-                            : "border-transparent text-content-secondary hover:bg-gray-50 hover:text-black"
+                            ? "border-content bg-surface-muted font-medium text-content"
+                            : "border-transparent text-content-secondary hover:bg-surface-muted hover:text-content"
                         }`}
                       >
-                        <Icon size={20} className={on ? "text-black" : "text-gray-500 group-hover:text-black"} />
+                        <Icon size={20} className={on ? "text-content" : "text-content-tertiary group-hover:text-content"} />
                         {n.label}
                       </Link>
                     </li>
@@ -89,13 +90,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main column */}
       <div className="flex min-h-screen flex-col pl-60">
-        <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-gray-50 bg-white/90 px-6 backdrop-blur">
-          <h1 className="text-[15px] font-semibold tracking-tight">{current?.label ?? "Duudin"}</h1>
-          <span className="rounded-full bg-gray-50 px-2.5 py-1 text-xs text-content-tertiary">
-            Testdata · local-first
-          </span>
+        <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-border-subtle bg-surface/90 px-6 backdrop-blur">
+          <h1 className="text-[15px] font-semibold tracking-tight text-content">{current?.label ?? "Duudin"}</h1>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <span className="rounded-full bg-surface-muted px-2.5 py-1 text-xs text-content-tertiary">
+              Testdata · local-first
+            </span>
+          </div>
         </header>
-        <main className="flex-1 bg-gray-50 p-6">{children}</main>
+        <main className="flex-1 bg-page p-6">{children}</main>
       </div>
     </div>
   );

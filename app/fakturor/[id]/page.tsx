@@ -46,7 +46,7 @@ const STATUS_LABELS: Record<Invoice["status"], string> = {
 };
 
 const STATUS_CLS: Record<Invoice["status"], string> = {
-  draft: "bg-gray-100 text-gray-500",
+  draft: "bg-surface-muted text-content-tertiary",
   sent: "bg-[#EFF4FE] text-[#276EF1]",
   paid: "bg-[#EAF6ED] text-[#0E8345]",
 };
@@ -284,7 +284,7 @@ export default function InvoiceDetailPage({
             <button
               type="button"
               onClick={() => router.push(`/fakturor?edit=${invoice.id}`)}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-content transition hover:bg-gray-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content transition hover:bg-surface-muted"
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round"
@@ -298,7 +298,7 @@ export default function InvoiceDetailPage({
               type="button"
               onClick={() => runAction("book")}
               disabled={working}
-              className="inline-flex items-center gap-2 rounded-lg bg-black px-4 py-2 text-sm font-medium text-white transition hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-2 rounded-lg bg-content px-4 py-2 text-sm font-medium text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {working ? "Bokför…" : "Bokför & skicka"}
             </button>
@@ -308,7 +308,7 @@ export default function InvoiceDetailPage({
               type="button"
               onClick={() => runAction("pay")}
               disabled={working}
-              className="inline-flex items-center gap-2 rounded-lg bg-black px-4 py-2 text-sm font-medium text-white transition hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-2 rounded-lg bg-content px-4 py-2 text-sm font-medium text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {working ? "Bokför…" : "Markera betald"}
             </button>
@@ -317,7 +317,7 @@ export default function InvoiceDetailPage({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-content transition hover:bg-gray-50"
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content transition hover:bg-surface-muted"
           >
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round"
@@ -331,7 +331,7 @@ export default function InvoiceDetailPage({
             onClick={handleDelete}
             disabled={working}
             title="Radera faktura"
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-[#DE1135] transition hover:bg-[#FDEAEC] disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-[#DE1135] transition hover:bg-[#FDEAEC] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round"

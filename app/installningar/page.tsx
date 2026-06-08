@@ -72,7 +72,7 @@ const INVOICE_FIELDS: FieldDef[] = [
 ];
 
 const inputCls =
-  "w-full rounded-lg border-2 border-gray-50 bg-gray-50 px-3 py-2 text-sm focus:border-black focus:bg-white focus:outline-none transition-colors";
+  "w-full rounded-lg border-2 border-border bg-surface-muted px-3 py-2 text-sm focus:border-content focus:bg-surface focus:outline-none transition-colors";
 const labelCls = "mb-1 block text-xs font-medium text-content-secondary";
 
 // ── Logo upload control ───────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ function LogoUpload({
       <h3 className="mb-4 text-sm font-semibold text-content">Logga</h3>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
         {/* Preview */}
-        <div className="flex h-24 w-40 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-gray-200 bg-gray-50">
+        <div className="flex h-24 w-40 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-border bg-surface-muted">
           {hasLogo ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -157,7 +157,7 @@ function LogoUpload({
         <div className="flex flex-col gap-2">
           <label
             htmlFor="logo-file-input"
-            className="inline-flex cursor-pointer items-center rounded-lg border-2 border-gray-200 bg-white px-3 py-2 text-sm font-medium text-content hover:border-black transition-colors"
+            className="inline-flex cursor-pointer items-center rounded-lg border-2 border-border bg-surface px-3 py-2 text-sm font-medium text-content hover:border-content transition-colors"
           >
             {uploading ? "Laddar upp…" : hasLogo ? "Byt logga" : "Välj bild"}
             <input
@@ -175,7 +175,7 @@ function LogoUpload({
             <button
               type="button"
               onClick={handleRemove}
-              className="rounded-lg border-2 border-gray-200 bg-white px-3 py-2 text-sm font-medium text-red-600 hover:border-red-300 transition-colors"
+              className="rounded-lg border-2 border-border bg-surface px-3 py-2 text-sm font-medium text-red-600 hover:border-red-300 transition-colors"
             >
               Ta bort logga
             </button>

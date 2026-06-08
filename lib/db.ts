@@ -13,6 +13,9 @@ import type { Account, SavedVoucher, Settings, VoucherProposal } from "./types";
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "duudin.db");
 export const RECEIPTS_DIR = path.join(DATA_DIR, "receipts");
+// Inbox ("hög"): drop receipts here without AI; a batch run books them later.
+export const RAW_DIR = path.join(DATA_DIR, "raw");
+export const PROCESSED_DIR = path.join(DATA_DIR, "processed");
 
 // Default settings seeded on first run. Henry fills the blanks in the UI.
 const DEFAULT_SETTINGS: Settings = {
@@ -43,6 +46,8 @@ const globalForDb = globalThis as unknown as { __duudinDb?: DatabaseSync };
 
 function init(): DatabaseSync {
   fs.mkdirSync(RECEIPTS_DIR, { recursive: true });
+  fs.mkdirSync(RAW_DIR, { recursive: true });
+  fs.mkdirSync(PROCESSED_DIR, { recursive: true });
   const db = new DatabaseSync(DB_PATH);
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
