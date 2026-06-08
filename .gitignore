@@ -1,0 +1,17 @@
+# dependencies
+/node_modules
+
+# next.js
+/.next/
+/out/
+
+# local bookkeeping data — NEVER commit financial data (DB + receipt images)
+/data/
+
+# env files (the ANTHROPIC_API_KEY lives in the shell env / .env.local, never in git)
+.env*.local
+
+# misc
+.DS_Store
+next-env.d.ts
+*.tsbuildinfo

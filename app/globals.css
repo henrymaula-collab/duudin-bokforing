@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/* Base (Uber) design tokens — see docs/base-design-tokens.md */
+@theme {
+  /* Gray ramp (Base values) */
+  --color-gray-50: #f3f3f3;
+  --color-gray-100: #e8e8e8;
+  --color-gray-200: #dddddd;
+  --color-gray-300: #c6c6c6;
+  --color-gray-400: #a6a6a6;
+  --color-gray-500: #868686;
+  --color-gray-600: #727272;
+  --color-gray-700: #5e5e5e;
+  --color-gray-800: #4b4b4b;
+  --color-gray-900: #282828;
+
+  /* Functional */
+  --color-accent: #276ef1;
+  --color-accent-light: #eff4fe;
+  --color-positive: #0e8345;
+  --color-positive-light: #eaf6ed;
+  --color-negative: #de1135;
+  --color-negative-light: #fff0ee;
+  --color-warning: #f6bc2f;
+  --color-warning-content: #9f6402;
+
+  /* Semantic content tokens */
+  --color-content: #000000;
+  --color-content-secondary: #4b4b4b;
+  --color-content-tertiary: #5e5e5e;
+
+  /* Fonts */
+  --font-sans: "UberMoveText", system-ui, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-display: "UberMove", "UberMoveText", system-ui, "Helvetica Neue", Helvetica, Arial, sans-serif;
+
+  /* Radius — Base buttons/inputs = 8px; we use it on surfaces too for a smoother feel */
+  --radius-base: 8px;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  background: #ffffff;
+  color: #000000;
+  -webkit-font-smoothing: antialiased;
+  font-family: var(--font-sans);
+}
+
+/* Tabular figures for money columns */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}

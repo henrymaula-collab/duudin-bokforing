@@ -1,0 +1,162 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { SavedVoucher } from "@/lib/types";
+import { PageHeader, Card } from "@/components/ui";
+import { eur, PAYMENT_LABELS } from "@/lib/format";
+
+export default function VerifikatPage() {
+  const [vouchers, setVouchers] = useState<SavedVoucher[]>([]);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    fetch("/api/vouchers")
+      .then((r) => r.json())
+      .then((d) => setVouchers(d.vouchers ?? []));
+  }, []);
+
+  function toggleRow(id: number) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="Verifikat (tositteet)"
+        description={`${vouchers.length} bokförda verifikat`}
+      />
+
+      <Card>
+        {vouchers.length === 0 ? (
+          <p className="px-5 py-10 text-center text-sm text-content-tertiary">
+            Inga verifikat ännu.
+          </p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {vouchers.map((v) => {
+              const isOpen = expanded.has(v.id);
+              return (
+                <li key={v.id}>
+                  {/* Summary row */}
+                  <button
+                    type="button"
+                    onClick={() => toggleRow(v.id)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-3 text-left hover:bg-gray-50 transition-colors"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-3">
+                        <span className="tnum text-xs text-content-tertiary tabular-nums">
+                          {v.date}
+                        </span>
+                        <span className="truncate text-sm font-medium text-content">
+                          {v.counterparty}
+                        </span>
+                        <span className="hidden truncate text-xs text-content-tertiary sm:block max-w-[240px]">
+                          {v.description}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-content-tertiary sm:hidden truncate">
+                        {v.description}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="hidden text-xs text-content-tertiary sm:block">
+                        {PAYMENT_LABELS[v.payment_method] ?? v.payment_method}
+                      </span>
+                      <span className="tnum text-sm font-semibold text-content">
+                        {eur(v.total_gross)}
+                      </span>
+                      <svg
+                        className={`h-4 w-4 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </div>
+                  </button>
+
+                  {/* Expanded detail */}
+                  {isOpen && (
+                    <div className="border-t border-gray-100 bg-gray-50 px-5 py-4 space-y-4">
+                      {/* Double-entry table */}
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-gray-100">
+                              <th className="pb-2 text-left text-xs font-medium text-content-secondary w-16">
+                                Konto
+                              </th>
+                              <th className="pb-2 text-left text-xs font-medium text-content-secondary">
+                                Kontonamn
+                              </th>
+                              <th className="pb-2 text-right text-xs font-medium text-content-secondary w-28">
+                                Debet
+                              </th>
+                              <th className="pb-2 text-right text-xs font-medium text-content-secondary w-28">
+                                Kredit
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {v.entries.map((e, i) => (
+                              <tr key={i}>
+                                <td className="py-1.5 text-xs text-gray-400 tnum">{e.account}</td>
+                                <td className="py-1.5 text-sm text-content">{e.account_name}</td>
+                                <td className="tnum py-1.5 text-right text-sm text-content">
+                                  {e.debit > 0 ? eur(e.debit) : ""}
+                                </td>
+                                <td className="tnum py-1.5 text-right text-sm text-content">
+                                  {e.credit > 0 ? eur(e.credit) : ""}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Receipt thumbnail */}
+                      {v.receipt_path ? (
+                        <div>
+                          <p className="mb-1.5 text-xs font-medium text-content-secondary">Kvitto</p>
+                          <a
+                            href={`/api/receipt-image?file=${encodeURIComponent(v.receipt_path)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <img
+                              src={`/api/receipt-image?file=${encodeURIComponent(v.receipt_path)}`}
+                              alt="Kvittobild"
+                              className="w-[120px] rounded-lg border border-gray-100 hover:opacity-80 transition-opacity"
+                            />
+                          </a>
+                        </div>
+                      ) : null}
+
+                      {/* Notes */}
+                      {v.notes ? (
+                        <p className="text-xs text-content-tertiary">
+                          <span className="font-medium">Not:</span> {v.notes}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}

@@ -1,0 +1,201 @@
+// Local-first storage using Node's built-in SQLite (node:sqlite).
+// No native build step — works out of the box on Node 22+. The database file
+// lives next to the app in ./data/duudin.db (gitignored — it holds real
+// financial data and never leaves the machine except as an explicit backup).
+// Receipt images are stored as files in ./data/receipts/ (also gitignored).
+
+import { DatabaseSync } from "node:sqlite";
+import path from "node:path";
+import fs from "node:fs";
+import { CHART } from "./chart";
+import type { Account, SavedVoucher, Settings, VoucherProposal } from "./types";
+
+const DATA_DIR = path.join(process.cwd(), "data");
+const DB_PATH = path.join(DATA_DIR, "duudin.db");
+export const RECEIPTS_DIR = path.join(DATA_DIR, "receipts");
+
+// Default settings seeded on first run. Henry fills the blanks in the UI.
+const DEFAULT_SETTINGS: Settings = {
+  company_name: "Duudin AB",
+  business_id: "", // Y-tunnus
+  iban: "",
+  bic: "",
+  address: "",
+  home_municipality: "",
+  vat_liable: "true",
+  vat_period: "quarter", // month | quarter | year
+  fiscal_year_start: "",
+  fiscal_year_end: "",
+  default_sales_account: "3000",
+  default_bank_account: "1910",
+};
+
+// Cache the connection across Next.js dev hot-reloads.
+const globalForDb = globalThis as unknown as { __duudinDb?: DatabaseSync };
+
+function init(): DatabaseSync {
+  fs.mkdirSync(RECEIPTS_DIR, { recursive: true });
+  const db = new DatabaseSync(DB_PATH);
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA foreign_keys = ON;");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS accounts (
+      number      INTEGER PRIMARY KEY,
+      name        TEXT NOT NULL,
+      name_sv     TEXT,
+      kind        TEXT NOT NULL,
+      grp         TEXT,
+      vat_default REAL
+    );
+    CREATE TABLE IF NOT EXISTS vouchers (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      date             TEXT NOT NULL,
+      counterparty     TEXT,
+      counterparty_vat TEXT,
+      description      TEXT,
+      total_gross      REAL,
+      payment_method   TEXT,
+      notes            TEXT,
+      receipt_filename TEXT,
+      receipt_path     TEXT,
+      created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS voucher_entries (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      voucher_id   INTEGER NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+      account      INTEGER NOT NULL,
+      account_name TEXT,
+      debit        REAL NOT NULL DEFAULT 0,
+      credit       REAL NOT NULL DEFAULT 0,
+      vat_rate     REAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_entries_voucher ON voucher_entries(voucher_id);
+    CREATE TABLE IF NOT EXISTS settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT
+    );
+  `);
+
+  migrate(db);
+  seedAccounts(db);
+  seedSettings(db);
+  return db;
+}
+
+// Idempotent column additions for databases created by an earlier version.
+function migrate(db: DatabaseSync): void {
+  const cols = (db.prepare("PRAGMA table_info(vouchers)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (!cols.includes("receipt_path")) {
+    db.exec("ALTER TABLE vouchers ADD COLUMN receipt_path TEXT");
+  }
+}
+
+function seedAccounts(db: DatabaseSync): void {
+  const count = (db.prepare("SELECT COUNT(*) AS n FROM accounts").get() as { n: number }).n;
+  if (count > 0) return;
+  const stmt = db.prepare(
+    "INSERT INTO accounts (number, name, name_sv, kind, grp, vat_default) VALUES (?, ?, ?, ?, ?, ?)",
+  );
+  db.prepare("BEGIN").run();
+  for (const a of CHART) stmt.run(a.number, a.name, a.nameSv, a.kind, a.group, a.vatDefault);
+  db.prepare("COMMIT").run();
+}
+
+function seedSettings(db: DatabaseSync): void {
+  const count = (db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number }).n;
+  if (count > 0) return;
+  const stmt = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
+  db.prepare("BEGIN").run();
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) stmt.run(k, v);
+  db.prepare("COMMIT").run();
+}
+
+export function getDb(): DatabaseSync {
+  if (!globalForDb.__duudinDb) globalForDb.__duudinDb = init();
+  return globalForDb.__duudinDb;
+}
+
+export function getAccounts(): Account[] {
+  return getDb()
+    .prepare("SELECT number, name, name_sv AS nameSv, kind, grp AS \"group\", vat_default AS vatDefault FROM accounts ORDER BY number")
+    .all() as unknown as Account[];
+}
+
+export function getSettings(): Settings {
+  const rows = getDb().prepare("SELECT key, value FROM settings").all() as Array<{ key: string; value: string }>;
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+}
+
+export function saveSettings(partial: Settings): void {
+  const db = getDb();
+  const stmt = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  db.prepare("BEGIN").run();
+  for (const [k, v] of Object.entries(partial)) stmt.run(k, String(v ?? ""));
+  db.prepare("COMMIT").run();
+}
+
+export function insertVoucher(p: VoucherProposal, receiptFilename?: string, receiptPath?: string): number {
+  const db = getDb();
+  db.prepare("BEGIN").run();
+  try {
+    const res = db
+      .prepare(
+        `INSERT INTO vouchers (date, counterparty, counterparty_vat, description, total_gross, payment_method, notes, receipt_filename, receipt_path)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        p.date,
+        p.counterparty,
+        p.counterparty_vat ?? null,
+        p.description,
+        p.total_gross,
+        p.payment_method,
+        p.notes ?? null,
+        receiptFilename ?? null,
+        receiptPath ?? null,
+      );
+    const voucherId = Number(res.lastInsertRowid);
+    const entryStmt = db.prepare(
+      "INSERT INTO voucher_entries (voucher_id, account, account_name, debit, credit, vat_rate) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    for (const e of p.entries) {
+      entryStmt.run(voucherId, e.account, e.account_name, e.debit || 0, e.credit || 0, e.vat_rate ?? null);
+    }
+    db.prepare("COMMIT").run();
+    return voucherId;
+  } catch (err) {
+    db.prepare("ROLLBACK").run();
+    throw err;
+  }
+}
+
+export function getVouchers(): SavedVoucher[] {
+  const db = getDb();
+  const vouchers = db.prepare("SELECT * FROM vouchers ORDER BY date DESC, id DESC").all() as Array<Record<string, unknown>>;
+  const entryStmt = db.prepare("SELECT account, account_name, debit, credit, vat_rate FROM voucher_entries WHERE voucher_id = ?");
+  return vouchers.map((v) => ({
+    id: v.id as number,
+    date: v.date as string,
+    counterparty: v.counterparty as string,
+    counterparty_vat: (v.counterparty_vat as string) ?? null,
+    description: v.description as string,
+    total_gross: v.total_gross as number,
+    payment_method: v.payment_method as SavedVoucher["payment_method"],
+    notes: (v.notes as string) ?? null,
+    confidence: 1,
+    created_at: v.created_at as string,
+    receipt_filename: (v.receipt_filename as string) ?? null,
+    receipt_path: (v.receipt_path as string) ?? null,
+    entries: entryStmt.all(v.id as number).map((e) => {
+      const row = e as Record<string, unknown>;
+      return {
+        account: row.account as number,
+        account_name: row.account_name as string,
+        debit: row.debit as number,
+        credit: row.credit as number,
+        vat_rate: (row.vat_rate as number) ?? null,
+      };
+    }),
+  }));
+}
