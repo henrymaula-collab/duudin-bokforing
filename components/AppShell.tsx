@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV } from "@/lib/nav";
@@ -10,13 +11,49 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
   const current = NAV.find((n) => isActive(n.href));
 
+  // Brand mark: show the uploaded logo if there is one, otherwise the company
+  // name (the old black placeholder square is gone). Updates live when the logo
+  // is changed/removed on the settings page (via the "duudin:logo-changed" event).
+  const [logoPath, setLogoPath] = useState("");
+  const [companyName, setCompanyName] = useState("Duudin");
+  const [bust, setBust] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      fetch("/api/settings")
+        .then((r) => r.json())
+        .then((d) => {
+          if (cancelled) return;
+          const s = (d.settings ?? {}) as Record<string, string>;
+          setLogoPath(s.logo_path ?? "");
+          setCompanyName(s.company_name || "Duudin");
+          setBust((b) => b + 1);
+        })
+        .catch(() => {});
+    load();
+    window.addEventListener("duudin:logo-changed", load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("duudin:logo-changed", load);
+    };
+  }, []);
+
   return (
     <div className="min-h-screen bg-white text-black">
       {/* Sidebar */}
       <aside className="fixed inset-y-0 left-0 flex w-60 flex-col border-r border-gray-50 bg-white">
-        <div className="flex h-14 items-center gap-2.5 px-5">
-          <span className="inline-block h-6 w-6 rounded-md bg-black" />
-          <span className="font-display text-[17px] font-semibold tracking-tight">Duudin</span>
+        <div className="flex h-14 items-center px-5">
+          {logoPath ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`/api/logo?v=${bust}`}
+              alt={companyName}
+              className="h-7 w-auto max-w-[160px] object-contain"
+            />
+          ) : (
+            <span className="font-display text-[17px] font-semibold tracking-tight">{companyName}</span>
+          )}
         </div>
         <nav className="flex-1 overflow-y-auto px-3 py-2">
           {sections.map((section) => (

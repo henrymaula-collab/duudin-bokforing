@@ -28,6 +28,14 @@ const DEFAULT_SETTINGS: Settings = {
   fiscal_year_end: "",
   default_sales_account: "3000",
   default_bank_account: "1910",
+  // Invoice / sender presentation
+  logo_path: "", // uploaded logo filename in data/ (shown on invoices + reports; text always shows too)
+  bank_name: "", // e.g. "S-Pankki" — printed on the tilisiirto giro block
+  email: "", // sender email shown on invoices
+  homepage: "", // sender website shown on invoices
+  invoice_default_language: "fi", // fi | sv | en — default for a new invoice when the customer has none
+  penalty_interest_default: "", // viivästyskorko % prefilled on new invoices (e.g. "8")
+  complaint_days_default: "", // huomautusaika in days (e.g. "8")
 };
 
 // Cache the connection across Next.js dev hot-reloads.
@@ -103,9 +111,9 @@ function seedAccounts(db: DatabaseSync): void {
 }
 
 function seedSettings(db: DatabaseSync): void {
-  const count = (db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number }).n;
-  if (count > 0) return;
-  const stmt = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
+  // INSERT OR IGNORE is additive + idempotent: seeds defaults on a fresh DB and
+  // backfills newly-introduced keys on an existing one, without overwriting real values.
+  const stmt = db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)");
   db.prepare("BEGIN").run();
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) stmt.run(k, v);
   db.prepare("COMMIT").run();
@@ -164,6 +172,27 @@ export function insertVoucher(p: VoucherProposal, receiptFilename?: string, rece
     }
     db.prepare("COMMIT").run();
     return voucherId;
+  } catch (err) {
+    db.prepare("ROLLBACK").run();
+    throw err;
+  }
+}
+
+export function deleteVoucher(id: number): void {
+  const db = getDb();
+  db.prepare("BEGIN").run();
+  try {
+    // If an invoice pointed at this voucher, revert its status so it stays consistent.
+    // (invoices.voucher_id is a plain column, not an FK, so we unlink it manually.)
+    const hasInvoices = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='invoices'")
+      .get();
+    if (hasInvoices) {
+      db.prepare("UPDATE invoices SET voucher_id = NULL, status = 'draft' WHERE voucher_id = ?").run(id);
+      db.prepare("UPDATE invoices SET payment_voucher_id = NULL, status = 'sent' WHERE payment_voucher_id = ?").run(id);
+    }
+    db.prepare("DELETE FROM vouchers WHERE id = ?").run(id); // voucher_entries cascade via FK
+    db.prepare("COMMIT").run();
   } catch (err) {
     db.prepare("ROLLBACK").run();
     throw err;

@@ -8,11 +8,16 @@ import { eur, PAYMENT_LABELS } from "@/lib/format";
 export default function VerifikatPage() {
   const [vouchers, setVouchers] = useState<SavedVoucher[]>([]);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
-  useEffect(() => {
+  function loadVouchers() {
     fetch("/api/vouchers")
       .then((r) => r.json())
       .then((d) => setVouchers(d.vouchers ?? []));
+  }
+
+  useEffect(() => {
+    loadVouchers();
   }, []);
 
   function toggleRow(id: number) {
@@ -149,6 +154,40 @@ export default function VerifikatPage() {
                           <span className="font-medium">Not:</span> {v.notes}
                         </p>
                       ) : null}
+
+                      {/* Delete action */}
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          disabled={deletingId === v.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const confirmed = window.confirm(
+                              `Radera verifikat #${v.id}? Detta tar bort bokföringen. Om verifikatet hör till en faktura återställs fakturans status.`
+                            );
+                            if (!confirmed) return;
+                            setDeletingId(v.id);
+                            fetch(`/api/vouchers/${v.id}`, { method: "DELETE" })
+                              .then(async (r) => {
+                                const body = await r.json().catch(() => ({}));
+                                if (!r.ok) throw new Error((body as { error?: string }).error ?? "Fel vid radering");
+                                setExpanded((prev) => {
+                                  const next = new Set(prev);
+                                  next.delete(v.id);
+                                  return next;
+                                });
+                                loadVouchers();
+                              })
+                              .catch((err: unknown) => {
+                                alert(err instanceof Error ? err.message : "Fel vid radering");
+                              })
+                              .finally(() => setDeletingId(null));
+                          }}
+                          className="rounded px-3 py-1.5 text-xs font-medium text-[#DE1135] transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {deletingId === v.id ? "Raderar…" : "Radera verifikat"}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </li>

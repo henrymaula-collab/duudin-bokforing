@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Settings } from "@/lib/types";
 import { PageHeader, Card, PrimaryButton } from "@/components/ui";
 
@@ -50,9 +50,146 @@ const ACCOUNTING_FIELDS: FieldDef[] = [
   { key: "default_bank_account", label: "Standard bankkonto", type: "text" },
 ];
 
+const CONTACT_FIELDS: FieldDef[] = [
+  { key: "bank_name", label: "Bank (för tilisiirto)", type: "text" },
+  { key: "email", label: "E-post", type: "text" },
+  { key: "homepage", label: "Webbplats", type: "text" },
+];
+
+const INVOICE_FIELDS: FieldDef[] = [
+  {
+    key: "invoice_default_language",
+    label: "Standardspråk på faktura",
+    type: "select",
+    options: [
+      { value: "fi", label: "Finska" },
+      { value: "sv", label: "Svenska" },
+      { value: "en", label: "Engelska" },
+    ],
+  },
+  { key: "penalty_interest_default", label: "Dröjsmålsränta % (standard)", type: "text" },
+  { key: "complaint_days_default", label: "Anmärkningstid, dagar (standard)", type: "text" },
+];
+
 const inputCls =
   "w-full rounded-lg border-2 border-gray-50 bg-gray-50 px-3 py-2 text-sm focus:border-black focus:bg-white focus:outline-none transition-colors";
 const labelCls = "mb-1 block text-xs font-medium text-content-secondary";
+
+// ── Logo upload control ───────────────────────────────────────────────────────
+
+function LogoUpload({
+  logoPath,
+  onLogoChange,
+}: {
+  logoPath: string;
+  onLogoChange?: (path: string) => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+  // Cache-busting token so <img> re-fetches after a new upload.
+  const [cacheBust, setCacheBust] = useState(() => Date.now());
+
+  // Tell the rest of the app (sidebar brand mark) to refresh.
+  function notifyChange(path: string) {
+    onLogoChange?.(path);
+    window.dispatchEvent(new Event("duudin:logo-changed"));
+  }
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError("");
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await fetch("/api/logo", { method: "POST", body: fd });
+      if (!r.ok) {
+        const d = (await r.json()) as { error?: string };
+        setError(d.error ?? "Uppladdningen misslyckades.");
+      } else {
+        const d = (await r.json()) as { logo_path?: string };
+        setCacheBust(Date.now());
+        notifyChange(d.logo_path ?? "logo");
+      }
+    } catch {
+      setError("Nätverksfel vid uppladdning.");
+    } finally {
+      setUploading(false);
+      // Reset input so the same file can be re-selected after a removal.
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function handleRemove() {
+    setError("");
+    const r = await fetch("/api/logo", { method: "DELETE" });
+    if (r.ok) {
+      setCacheBust(Date.now());
+      notifyChange("");
+    } else {
+      setError("Kunde inte ta bort loggan.");
+    }
+  }
+
+  const hasLogo = Boolean(logoPath);
+
+  return (
+    <Card className="p-5">
+      <h3 className="mb-4 text-sm font-semibold text-content">Logga</h3>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+        {/* Preview */}
+        <div className="flex h-24 w-40 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-gray-200 bg-gray-50">
+          {hasLogo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`/api/logo?v=${cacheBust}`}
+              alt="Företagslogga"
+              className="max-h-20 max-w-[9rem] object-contain"
+            />
+          ) : (
+            <span className="text-xs text-content-secondary">Ingen logga</span>
+          )}
+        </div>
+
+        {/* Controls */}
+        <div className="flex flex-col gap-2">
+          <label
+            htmlFor="logo-file-input"
+            className="inline-flex cursor-pointer items-center rounded-lg border-2 border-gray-200 bg-white px-3 py-2 text-sm font-medium text-content hover:border-black transition-colors"
+          >
+            {uploading ? "Laddar upp…" : hasLogo ? "Byt logga" : "Välj bild"}
+            <input
+              id="logo-file-input"
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              className="sr-only"
+              disabled={uploading}
+              onChange={handleFileChange}
+            />
+          </label>
+
+          {hasLogo && (
+            <button
+              type="button"
+              onClick={handleRemove}
+              className="rounded-lg border-2 border-gray-200 bg-white px-3 py-2 text-sm font-medium text-red-600 hover:border-red-300 transition-colors"
+            >
+              Ta bort logga
+            </button>
+          )}
+
+          <p className="text-xs text-content-secondary">
+            Loggan visas tillsammans med företagsnamnet på fakturor och rapporter.
+          </p>
+          {error && <p className="text-xs text-red-600">{error}</p>}
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 function SettingsGroup({
   heading,
@@ -148,6 +285,11 @@ export default function InstallningarPage() {
         description="Företagsuppgifter, moms och bokföringsval — sparas lokalt."
       />
 
+      <LogoUpload
+        logoPath={settings.logo_path ?? ""}
+        onLogoChange={(p) => setSettings((s) => ({ ...s, logo_path: p }))}
+      />
+
       <form onSubmit={handleSave} className="space-y-5">
         <SettingsGroup
           heading="Företag"
@@ -164,6 +306,18 @@ export default function InstallningarPage() {
         <SettingsGroup
           heading="Bokföring"
           fields={ACCOUNTING_FIELDS}
+          settings={settings}
+          onChange={handleChange}
+        />
+        <SettingsGroup
+          heading="Kontakt"
+          fields={CONTACT_FIELDS}
+          settings={settings}
+          onChange={handleChange}
+        />
+        <SettingsGroup
+          heading="Faktura"
+          fields={INVOICE_FIELDS}
           settings={settings}
           onChange={handleChange}
         />

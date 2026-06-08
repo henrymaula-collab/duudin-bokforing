@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listInvoices, createInvoice, computeTotals } from "@/lib/invoices";
 import type { CreateInvoicePayload } from "@/lib/invoices";
+import { upsertCustomer } from "@/lib/customers";
 
 export const runtime = "nodejs";
 
@@ -23,7 +24,21 @@ export async function POST(req: NextRequest) {
     if (!body?.invoice) {
       return NextResponse.json({ error: "Inget faktura-objekt i förfrågan." }, { status: 400 });
     }
-    const result = createInvoice(body.invoice);
+    const invoice = body.invoice;
+
+    // Remember/update the customer so it can be picked next time, and link the
+    // invoice to the resulting customer id (overriding any client-sent id).
+    if (invoice.customer_name?.trim()) {
+      const customerId = upsertCustomer({
+        name: invoice.customer_name.trim(),
+        business_id: invoice.customer_business_id ?? null,
+        address: invoice.customer_address ?? null,
+        language: invoice.language,
+      });
+      invoice.customer_id = customerId;
+    }
+
+    const result = createInvoice(invoice);
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     console.error("[invoices POST]", err);
