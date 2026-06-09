@@ -1,17 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Account, VoucherProposal, SavedVoucher } from "@/lib/types";
-import type { RawFile, PendingVoucher } from "@/lib/inbox";
+import type { Account, VoucherProposal, SavedVoucher, PaymentExtraction } from "@/lib/types";
+import type { RawFile, PendingVoucher, PendingPayment } from "@/lib/inbox";
+import type { Invoice } from "@/lib/invoices";
 import ReceiptDropzone from "@/components/ReceiptDropzone";
 import VoucherProposalCard from "@/components/VoucherProposalCard";
+import PaymentReviewCard from "@/components/PaymentReviewCard";
 import VoucherList from "@/components/VoucherList";
 import { PageHeader, Card, PrimaryButton } from "@/components/ui";
+
+type OpenInvoice = Invoice & { totals: { gross: number } };
 
 interface ProcessSummary {
   processed: number;
   booked: number;
   queued: number;
+  paid: number;
+  paymentsQueued: number;
   threshold: number;
   errors: { file: string; error: string }[];
 }
@@ -19,6 +25,7 @@ interface ProcessSummary {
 export default function KvittonPage() {
   // Live AI flow
   const [proposal, setProposal] = useState<VoucherProposal | null>(null);
+  const [livePayment, setLivePayment] = useState<PendingPayment | null>(null);
   const [filename, setFilename] = useState<string | undefined>();
   const [receiptFile, setReceiptFile] = useState<string | undefined>();
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -31,6 +38,8 @@ export default function KvittonPage() {
   const [processing, setProcessing] = useState(false);
   const [summary, setSummary] = useState<ProcessSummary | null>(null);
   const [pending, setPending] = useState<PendingVoucher[]>([]);
+  const [pendingPayments, setPendingPayments] = useState<PendingPayment[]>([]);
+  const [openInvoices, setOpenInvoices] = useState<OpenInvoice[]>([]);
 
   const [vouchers, setVouchers] = useState<SavedVoucher[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -47,21 +56,32 @@ export default function KvittonPage() {
     const d = await fetch("/api/pending").then((r) => r.json());
     setPending(d.pending ?? []);
   }, []);
+  const loadPendingPayments = useCallback(async () => {
+    const d = await fetch("/api/pending-payments").then((r) => r.json());
+    setPendingPayments(d.payments ?? []);
+  }, []);
+  const loadInvoices = useCallback(async () => {
+    const d = await fetch("/api/invoices").then((r) => r.json());
+    setOpenInvoices((d.invoices ?? []).filter((i: OpenInvoice) => i.status === "sent"));
+  }, []);
 
   useEffect(() => {
     loadVouchers();
     loadRaw();
     loadPending();
+    loadPendingPayments();
+    loadInvoices();
     fetch("/api/accounts")
       .then((r) => r.json())
       .then((d) => setAccounts(d.accounts ?? []));
-  }, [loadVouchers, loadRaw, loadPending]);
+  }, [loadVouchers, loadRaw, loadPending, loadPendingPayments, loadInvoices]);
 
   // ── Live AI dropzone ──────────────────────────────────────────────────
   const handleFile = useCallback(
     async (file: File) => {
       setError(null);
       setProposal(null);
+      setLivePayment(null);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
       setFilename(file.name);
@@ -72,8 +92,27 @@ export default function KvittonPage() {
         const r = await fetch("/api/receipts", { method: "POST", body: fd });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || "Något gick fel vid avläsningen.");
-        setProposal(d.proposal as VoucherProposal);
         setReceiptFile(d.receiptFile as string | undefined);
+        if (d.kind === "payment") {
+          // A payment confirmation — show an inline confirm card (reuse the review card).
+          const p = d.payment as PaymentExtraction;
+          setLivePayment({
+            id: -1,
+            raw_filename: (d.filename as string) ?? file.name,
+            receipt_file: (d.receiptFile as string) ?? null,
+            reference: p.reference,
+            amount: p.amount,
+            payer: p.payer ?? null,
+            paid_date: p.paid_date ?? null,
+            confidence: p.confidence,
+            matched_invoice_id: (d.matched_invoice_id as number) ?? null,
+            reason: d.reason,
+            notes: p.notes ?? null,
+            created_at: "",
+          });
+        } else {
+          setProposal(d.proposal as VoucherProposal);
+        }
       } catch (e) {
         setError((e as Error).message);
       } finally {
@@ -81,6 +120,27 @@ export default function KvittonPage() {
       }
     },
     [previewUrl],
+  );
+
+  // Confirm a payment detected in the live dropzone → mark the chosen invoice paid.
+  const confirmLivePayment = useCallback(
+    async (invoiceId: number, paidDate: string) => {
+      const r = await fetch(`/api/invoices/${invoiceId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "pay", paid_date: paidDate }),
+      });
+      if (r.ok) {
+        setLivePayment(null);
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        setPreviewUrl(null);
+        await Promise.all([loadVouchers(), loadInvoices()]);
+      } else {
+        const d = await r.json().catch(() => ({}));
+        setError(d.error || "Kunde inte markera fakturan som betald.");
+      }
+    },
+    [previewUrl, loadVouchers, loadInvoices],
   );
 
   const handleApprove = useCallback(
@@ -127,7 +187,7 @@ export default function KvittonPage() {
     try {
       const d = (await fetch("/api/raw/process", { method: "POST" }).then((r) => r.json())) as ProcessSummary;
       setSummary(d);
-      await Promise.all([loadRaw(), loadPending(), loadVouchers()]);
+      await Promise.all([loadRaw(), loadPending(), loadPendingPayments(), loadInvoices(), loadVouchers()]);
     } finally {
       setProcessing(false);
     }
@@ -149,6 +209,22 @@ export default function KvittonPage() {
     loadPending();
   }
 
+  // ── Payment review queue actions ──────────────────────────────────────
+  async function confirmPayment(id: number, invoiceId: number, paidDate: string) {
+    const r = await fetch(`/api/pending-payments/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ invoice_id: invoiceId, paid_date: paidDate }),
+    });
+    if (r.ok) {
+      await Promise.all([loadPendingPayments(), loadInvoices(), loadVouchers()]);
+    }
+  }
+  async function dismissPayment(id: number) {
+    await fetch(`/api/pending-payments/${id}`, { method: "DELETE" });
+    loadPendingPayments();
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -162,7 +238,12 @@ export default function KvittonPage() {
           <p className="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-content-tertiary">
             Bokför nu (AI)
           </p>
-          <ReceiptDropzone onFile={handleFile} loading={loading} />
+          <ReceiptDropzone
+            onFile={handleFile}
+            loading={loading}
+            title="Släpp ett kvitto eller en betalning"
+            subtitle="bild eller PDF — AI:n känner igen vilket"
+          />
         </div>
         <div>
           <p className="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-content-tertiary">
@@ -197,6 +278,20 @@ export default function KvittonPage() {
         />
       ) : null}
 
+      {/* Live payment confirmation — when "Bokför nu" detects a paid-invoice screenshot */}
+      {livePayment ? (
+        <PaymentReviewCard
+          payment={livePayment}
+          invoices={openInvoices}
+          onConfirm={(invoiceId, paidDate) => confirmLivePayment(invoiceId, paidDate)}
+          onDismiss={() => {
+            setLivePayment(null);
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            setPreviewUrl(null);
+          }}
+        />
+      ) : null}
+
       {/* Högen */}
       <Card className="p-5">
         <div className="mb-4 flex items-center justify-between gap-4">
@@ -216,6 +311,8 @@ export default function KvittonPage() {
         {summary ? (
           <div className="mb-4 rounded-lg border border-[#CFE8D8] bg-[#EAF6ED] px-4 py-3 text-sm text-[#0E8345]">
             {summary.booked} bokförda automatiskt · {summary.queued} till granskning
+            {summary.paid ? ` · ${summary.paid} faktura${summary.paid === 1 ? "" : "or"} betald` : ""}
+            {summary.paymentsQueued ? ` · ${summary.paymentsQueued} betalning${summary.paymentsQueued === 1 ? "" : "ar"} att granska` : ""}
             {summary.errors.length ? ` · ${summary.errors.length} fel` : ""} (av {summary.processed}).
           </div>
         ) : null}
@@ -271,6 +368,24 @@ export default function KvittonPage() {
                 onDiscard={() => rejectPending(p.id)}
               />
             </div>
+          ))}
+        </section>
+      ) : null}
+
+      {/* Betalningar att granska */}
+      {pendingPayments.length > 0 ? (
+        <section className="space-y-4">
+          <h3 className="px-1 text-sm font-semibold text-content">
+            Betalningar att granska · {pendingPayments.length} — bekräfta vilken faktura som betalats
+          </h3>
+          {pendingPayments.map((p) => (
+            <PaymentReviewCard
+              key={p.id}
+              payment={p}
+              invoices={openInvoices}
+              onConfirm={(invoiceId, paidDate) => confirmPayment(p.id, invoiceId, paidDate)}
+              onDismiss={() => dismissPayment(p.id)}
+            />
           ))}
         </section>
       ) : null}

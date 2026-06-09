@@ -19,6 +19,46 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [companyName, setCompanyName] = useState("Duudin");
   const [bust, setBust] = useState(0);
 
+  // On app open: (1) pull any receipts sent to the Telegram bot down into the hög,
+  // then (2) book — immediately if the bot just delivered new ones, otherwise via
+  // the weekly auto-run gate (≥ 7 days since the last batch; replaces a launchd
+  // cron, which macOS TCC blocks from reading data/ under ~/Documents). Shows a
+  // notice if anything was booked/queued and tells pages to refresh via an event.
+  const [inboxNotice, setInboxNotice] = useState<{
+    booked: number;
+    queued: number;
+    paid: number;
+    paymentsQueued: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const post = (url: string) => fetch(url, { method: "POST" }).then((r) => r.json());
+
+    (async () => {
+      try {
+        const sync = await post("/api/telegram/sync").catch(() => null);
+        // Book now if the bot just delivered receipts; otherwise honour the weekly gate.
+        const summary =
+          sync && sync.pulled > 0
+            ? await post("/api/raw/process")
+            : await post("/api/raw/autorun").then((d) => (d?.ran ? d.summary : null));
+        if (cancelled || !summary) return;
+        const { booked = 0, queued = 0, paid = 0, paymentsQueued = 0 } = summary;
+        if (booked + queued + paid + paymentsQueued > 0) {
+          setInboxNotice({ booked, queued, paid, paymentsQueued });
+          window.dispatchEvent(new CustomEvent("duudin:inbox-processed"));
+        }
+      } catch {
+        /* never block the UI on receipt syncing */
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const load = () =>
@@ -101,6 +141,44 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="flex-1 bg-page p-6">{children}</main>
       </div>
+
+      {/* Weekly auto-run notice — shown when the hög was booked on open */}
+      {inboxNotice && (
+        <div className="fixed bottom-5 right-5 z-50 w-80 rounded-xl border border-border bg-surface p-4 shadow-lg">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[14px] font-semibold text-content">Högen behandlad</p>
+              <p className="mt-0.5 text-[13px] text-content-secondary">
+                {[
+                  inboxNotice.booked ? `${inboxNotice.booked} kvitto${inboxNotice.booked === 1 ? "" : "n"} bokfört` : null,
+                  inboxNotice.paid ? `${inboxNotice.paid} faktura${inboxNotice.paid === 1 ? "" : "or"} betald` : null,
+                  inboxNotice.queued ? `${inboxNotice.queued} i kö` : null,
+                  inboxNotice.paymentsQueued
+                    ? `${inboxNotice.paymentsQueued} betalning${inboxNotice.paymentsQueued === 1 ? "" : "ar"} att granska`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                .
+              </p>
+              <Link
+                href="/kvitton"
+                onClick={() => setInboxNotice(null)}
+                className="mt-2 inline-block text-[13px] font-medium text-accent hover:underline"
+              >
+                Öppna Kvitton →
+              </Link>
+            </div>
+            <button
+              onClick={() => setInboxNotice(null)}
+              aria-label="Stäng"
+              className="-mr-1 -mt-1 rounded p-1 text-content-tertiary hover:bg-surface-muted hover:text-content"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

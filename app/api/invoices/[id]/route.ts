@@ -46,7 +46,7 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params;
-    const body = (await req.json().catch(() => ({}))) as { action?: string };
+    const body = (await req.json().catch(() => ({}))) as { action?: string; paid_date?: string };
 
     if (body.action === "book") {
       const { voucherId, number } = bookInvoice(Number(id));
@@ -57,7 +57,7 @@ export async function PATCH(
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, "0");
       const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-      const { voucherId, number } = payInvoice(Number(id), today);
+      const { voucherId, number } = payInvoice(Number(id), body.paid_date || today);
       return NextResponse.json({ ok: true, voucherId, number });
     }
 

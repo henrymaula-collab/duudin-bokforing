@@ -41,6 +41,24 @@ export interface VoucherProposal {
   entries: VoucherEntry[];
 }
 
+// What Claude extracts from a PAYMENT CONFIRMATION screenshot (a bank / payment-app
+// notification that an invoice was paid). The reference (viitenumero) is the key that
+// matches it deterministically to one of our open sales invoices.
+export interface PaymentExtraction {
+  reference: string; // viitenumero / viite as shown (digits; normalised before matching)
+  amount: number; // paid amount, EUR
+  payer?: string | null; // who paid (name on the transfer)
+  paid_date?: string | null; // ISO date of the payment, if shown
+  confidence: number; // 0..1
+  notes?: string | null;
+}
+
+// A document dropped in the hög is either a purchase receipt (→ book a voucher) or a
+// payment confirmation for one of our invoices (→ mark it paid). Claude classifies it.
+export type DocumentAnalysis =
+  | { kind: "voucher"; voucher: VoucherProposal }
+  | { kind: "payment"; payment: PaymentExtraction };
+
 export interface SavedVoucher extends VoucherProposal {
   id: number;
   created_at: string;

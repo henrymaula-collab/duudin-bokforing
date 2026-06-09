@@ -236,6 +236,23 @@ export function getInvoice(id: number): Invoice | null {
   return rowToInvoice(row);
 }
 
+/** Reference numbers compared as digits only (banks may group them in 5s). */
+function normalizeReference(s: string): string {
+  return (s || "").replace(/\D/g, "");
+}
+
+/** Invoices that are booked + awaiting payment (status 'sent'). */
+export function listOpenInvoices(): Invoice[] {
+  return listInvoices().filter((i) => i.status === "sent");
+}
+
+/** Find an open (sent, unpaid) invoice whose viitenumero matches a payment reference. */
+export function findOpenInvoiceByReference(reference: string): Invoice | null {
+  const target = normalizeReference(reference);
+  if (!target) return null;
+  return listOpenInvoices().find((i) => normalizeReference(i.viitenumero) === target) ?? null;
+}
+
 export interface CreateInvoicePayload {
   date: string;
   due_date: string;
@@ -503,7 +520,8 @@ export function payInvoice(id: number, paidDate?: string): { voucherId: number; 
   };
 
   const voucherId = insertVoucher(proposal);
-  db.prepare("UPDATE invoices SET status = 'paid' WHERE id = ?").run(id);
+  // Link the settlement voucher so deleting the invoice (or that voucher) reverts cleanly.
+  db.prepare("UPDATE invoices SET status = 'paid', payment_voucher_id = ? WHERE id = ?").run(voucherId, id);
   return { voucherId, number: invoice.number };
 }
 

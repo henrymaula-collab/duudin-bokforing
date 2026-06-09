@@ -51,6 +51,10 @@ function init(): DatabaseSync {
   const db = new DatabaseSync(DB_PATH);
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
+  // The weekly launchd inbox job opens its own connection to this same WAL DB.
+  // busy_timeout makes either process wait (instead of throwing SQLITE_BUSY) if
+  // the other holds a brief write lock at the same moment.
+  db.exec("PRAGMA busy_timeout = 5000;");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS accounts (
