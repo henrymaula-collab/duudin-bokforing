@@ -33,7 +33,7 @@ const DEFAULT_SETTINGS: Settings = {
   default_bank_account: "1910",
   // Invoice / sender presentation
   logo_path: "", // uploaded logo filename in data/ (shown on invoices + reports; text always shows too)
-  invoice_show_logo: "true", // "true" | "false" — toggle the logo on the invoice document (company name always shows)
+  invoice_show_logo: "false", // "true" | "false" — toggle the logo on the invoice document (company name always shows); off by default
   bank_name: "", // e.g. "S-Pankki" — printed on the tilisiirto giro block
   email: "", // sender email shown on invoices
   homepage: "", // sender website shown on invoices

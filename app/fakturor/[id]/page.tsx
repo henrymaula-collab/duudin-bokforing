@@ -258,9 +258,13 @@ export default function InvoiceDetailPage({
       {/* Print CSS — hide app chrome, print only the invoice */}
       <style>{`
         @media print {
+          /* margin:0 removes the browser's own header/footer (date, page title,
+             URL) — there is no page margin for them to render into. The invoice
+             gets its own document margins via padding below. */
+          @page { margin: 0; }
           body * { visibility: hidden !important; }
           #invoice, #invoice * { visibility: visible !important; }
-          #invoice { position: absolute; inset: 0; margin: 0; padding: 24px; border: none !important; box-shadow: none !important; }
+          #invoice { position: absolute; top: 0; left: 0; right: 0; margin: 0; padding: 14mm 16mm; border: none !important; box-shadow: none !important; border-radius: 0 !important; }
           .no-print { display: none !important; }
         }
       `}</style>
