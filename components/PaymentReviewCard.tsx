@@ -9,6 +9,7 @@ type OpenInvoice = Invoice & { totals: { gross: number } };
 
 const REASON_TEXT: Record<PendingPayment["reason"], string> = {
   match: "Matchar fakturan — bekräfta",
+  "amount-match": "Referensen matchar ingen faktura, men beloppet matchar — bekräfta",
   "amount-mismatch": "Beloppet avviker från fakturan",
   "no-match": "Ingen öppen faktura matchar referensen",
   "low-confidence": "Osäker avläsning — bekräfta",
@@ -16,6 +17,7 @@ const REASON_TEXT: Record<PendingPayment["reason"], string> = {
 
 const REASON_STYLE: Record<PendingPayment["reason"], string> = {
   match: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+  "amount-match": "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
   "amount-mismatch": "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
   "no-match": "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
   "low-confidence": "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",

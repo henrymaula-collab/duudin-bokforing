@@ -27,6 +27,7 @@ interface Settings {
   email?: string;
   homepage?: string;
   logo_path?: string;
+  invoice_show_logo?: string;
   vat_liable?: string;
 }
 
@@ -367,7 +368,7 @@ export default function InvoiceDetailPage({
         <div className="flex items-start justify-between gap-10">
           {/* LEFT: logo + company name */}
           <div className="min-w-0">
-            {settings.logo_path && (
+            {settings.logo_path && settings.invoice_show_logo !== "false" && (
               <img
                 src={`/api/logo?t=${encodeURIComponent(settings.logo_path)}`}
                 alt={settings.company_name || ""}

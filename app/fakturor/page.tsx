@@ -51,6 +51,31 @@ const labelCls = "mb-1 block text-xs font-medium text-content-secondary";
 // and 10 %; plus 0 %. The 14 % rate no longer applies to invoices dated in 2026.
 const VAT_OPTIONS = [25.5, 13.5, 10, 0];
 
+// Laskutustapa — billing method (Kitsas "Asiakkaan tiedot"). Stable keys, Swedish labels.
+const BILLING_METHODS: { value: string; label: string }[] = [
+  { value: "print", label: "Utskrift" },
+  { value: "einvoice", label: "Nätfaktura (verkkolasku)" },
+  { value: "email", label: "E-post" },
+];
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Today as an ISO date (YYYY-MM-DD), local time. */
+function isoToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** ISO date + N days → ISO date, or null if the input isn't a valid YYYY-MM-DD. */
+function isoAddDays(dateStr: string, days: number): string | null {
+  if (!dateStr) return null;
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return null;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
 // ---------------------------------------------------------------------------
 // Empty line factory — always safe inside event handlers
 // ---------------------------------------------------------------------------
@@ -75,7 +100,15 @@ export default function FakturorPage() {
   // Form state
   const [customerName, setCustomerName] = useState("");
   const [customerBusinessId, setCustomerBusinessId] = useState("");
-  const [customerAddress, setCustomerAddress] = useState("");
+  // Structured customer address + details ("Asiakkaan tiedot")
+  const [customerStreet, setCustomerStreet] = useState(""); // Lähiosoite
+  const [customerPostalCode, setCustomerPostalCode] = useState(""); // Postinumero
+  const [customerCity, setCustomerCity] = useState(""); // Postitoimipaikka
+  const [customerCountry, setCustomerCountry] = useState("FI"); // Maa
+  const [customerPhone, setCustomerPhone] = useState(""); // Puhelinnumero
+  const [customerEmail, setCustomerEmail] = useState(""); // Sähköposti
+  const [customerBillingMethod, setCustomerBillingMethod] = useState("print"); // Laskutustapa
+  const [customerPaymentTerm, setCustomerPaymentTerm] = useState(""); // Maksuaika (days); blank = app default
   const [invoiceDate, setInvoiceDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
@@ -98,6 +131,7 @@ export default function FakturorPage() {
   const [defaultLanguage, setDefaultLanguage] = useState("fi");
   const [defaultPenaltyInterest, setDefaultPenaltyInterest] = useState("");
   const [defaultComplaintDays, setDefaultComplaintDays] = useState("");
+  const [defaultDueDays, setDefaultDueDays] = useState("14");
 
   // Services / price list
   const [services, setServices] = useState<Service[]>([]);
@@ -141,6 +175,7 @@ export default function FakturorPage() {
         setDefaultLanguage(lang);
         setDefaultPenaltyInterest(s.penalty_interest_default ?? "");
         setDefaultComplaintDays(s.complaint_days_default ?? "");
+        setDefaultDueDays(s.due_days_default || "14");
         // Prefill the (not-yet-opened) form with the app defaults.
         setLanguage(lang);
         setPenaltyInterest(s.penalty_interest_default ?? "");
@@ -167,8 +202,31 @@ export default function FakturorPage() {
 
         setCustomerName(inv.customer_name ?? "");
         setCustomerBusinessId(inv.customer_business_id ?? "");
-        setCustomerAddress(inv.customer_address ?? "");
         setCustomerId(inv.customer_id ?? null);
+        // Structured customer fields aren't snapshotted on the invoice — pull them
+        // from the linked customer record; fall back to the address snapshot.
+        if (inv.customer_id) {
+          fetch(`/api/customers/${inv.customer_id}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((cd) => {
+              const c = cd?.customer;
+              if (c) {
+                setCustomerStreet(c.street_address ?? c.address ?? "");
+                setCustomerPostalCode(c.postal_code ?? "");
+                setCustomerCity(c.city ?? "");
+                setCustomerCountry(c.country || "FI");
+                setCustomerPhone(c.phone ?? "");
+                setCustomerEmail(c.email ?? "");
+                setCustomerBillingMethod(c.billing_method || "print");
+                if (c.payment_term_days != null) setCustomerPaymentTerm(String(c.payment_term_days));
+              } else {
+                setCustomerStreet(inv.customer_address ?? "");
+              }
+            })
+            .catch(() => setCustomerStreet(inv.customer_address ?? ""));
+        } else {
+          setCustomerStreet(inv.customer_address ?? "");
+        }
         setInvoiceDate(inv.date ?? "");
         setDueDate(inv.due_date ?? "");
         setNotes(inv.notes ?? "");
@@ -204,6 +262,36 @@ export default function FakturorPage() {
 
   // Live totals for the form
   const formTotals = clientTotals(lines);
+
+  // --- Payment term (Maksuaika) + due date -----------------------------------
+  // The picked customer's term wins; otherwise the app-level default.
+  function termDaysFrom(termStr: string): number {
+    const fromCustomer = parseInt(termStr, 10);
+    if (termStr.trim() !== "" && !isNaN(fromCustomer)) return fromCustomer;
+    const fromDefault = parseInt(defaultDueDays, 10);
+    return isNaN(fromDefault) ? 14 : fromDefault;
+  }
+
+  // Recompute the due date from an invoice date + term, without clobbering a
+  // blank invoice date.
+  function recomputeDue(dateStr: string, termStr: string) {
+    const due = isoAddDays(dateStr, termDaysFrom(termStr));
+    if (due) setDueDate(due);
+  }
+
+  // Compose the structured address into the single multi-line snapshot the
+  // invoice document renders. The country line is shown only for non-domestic
+  // customers (Kitsas omits "Suomi" on domestic invoices).
+  function composeAddress(): string {
+    const lines: string[] = [];
+    if (customerStreet.trim()) lines.push(customerStreet.trim());
+    const cityLine = [customerPostalCode.trim(), customerCity.trim()].filter(Boolean).join(" ");
+    if (cityLine) lines.push(cityLine);
+    const country = customerCountry.trim();
+    const domestic = ["", "FI", "FIN", "FINLAND", "SUOMI"].includes(country.toUpperCase());
+    if (!domestic) lines.push(country);
+    return lines.join("\n");
+  }
 
   function updateLine(index: number, field: keyof InvoiceLine, raw: string) {
     setLines((prev) => {
@@ -245,8 +333,20 @@ export default function FakturorPage() {
     setCustomerId(c.id);
     setCustomerName(c.name);
     setCustomerBusinessId(c.business_id ?? "");
-    setCustomerAddress(c.address ?? "");
+    // Structured address — fall back to the legacy single-line address in the
+    // street field so older customers don't lose their address.
+    setCustomerStreet(c.street_address ?? c.address ?? "");
+    setCustomerPostalCode(c.postal_code ?? "");
+    setCustomerCity(c.city ?? "");
+    setCustomerCountry(c.country || "FI");
+    setCustomerPhone(c.phone ?? "");
+    setCustomerEmail(c.email ?? "");
+    setCustomerBillingMethod(c.billing_method || "print");
+    const term = c.payment_term_days != null ? String(c.payment_term_days) : "";
+    setCustomerPaymentTerm(term);
     setLanguage(c.language || defaultLanguage || "fi");
+    // Apply the customer's payment term to the due date.
+    recomputeDue(invoiceDate, term);
   }
 
   // Editing the identifying fields means it is no longer the picked customer.
@@ -315,7 +415,14 @@ export default function FakturorPage() {
   function resetForm() {
     setCustomerName("");
     setCustomerBusinessId("");
-    setCustomerAddress("");
+    setCustomerStreet("");
+    setCustomerPostalCode("");
+    setCustomerCity("");
+    setCustomerCountry("FI");
+    setCustomerPhone("");
+    setCustomerEmail("");
+    setCustomerBillingMethod("print");
+    setCustomerPaymentTerm("");
     setCustomerId(null);
     setInvoiceDate("");
     setDueDate("");
@@ -353,13 +460,25 @@ export default function FakturorPage() {
     setFormError("");
     setSaving(true);
 
+    const composedAddress = composeAddress();
     const invoiceBody = {
       invoice: {
         date: invoiceDate,
         due_date: dueDate,
         customer_name: customerName.trim(),
         customer_business_id: customerBusinessId.trim() || undefined,
-        customer_address: customerAddress.trim() || undefined,
+        customer_address: composedAddress || undefined,
+        // Structured customer fields — persisted on the saved customer record.
+        customer_street_address: customerStreet.trim() || null,
+        customer_postal_code: customerPostalCode.trim() || null,
+        customer_city: customerCity.trim() || null,
+        customer_country: customerCountry.trim() || "FI",
+        customer_phone: customerPhone.trim() || null,
+        customer_email: customerEmail.trim() || null,
+        customer_billing_method: customerBillingMethod || null,
+        customer_payment_term_days: customerPaymentTerm.trim()
+          ? parseInt(customerPaymentTerm, 10)
+          : null,
         notes: notes.trim() || undefined,
         language,
         subject: subject.trim() || null,
@@ -414,15 +533,11 @@ export default function FakturorPage() {
                 setShowForm(false);
                 window.history.replaceState({}, "", "/fakturor");
               } else {
-                // Opening a brand-new form — set default dates
-                const today = new Date();
-                const pad = (n: number) => String(n).padStart(2, "0");
-                const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-                const due = new Date(today);
-                due.setDate(due.getDate() + 14);
-                const dueStr = `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}`;
+                // Opening a brand-new form — set default dates (no customer yet,
+                // so the app-level default payment term applies).
+                const todayStr = isoToday();
                 setInvoiceDate(todayStr);
-                setDueDate(dueStr);
+                setDueDate(isoAddDays(todayStr, termDaysFrom(customerPaymentTerm)) ?? todayStr);
                 setShowForm(true);
               }
             }}
@@ -480,6 +595,10 @@ export default function FakturorPage() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {/* ---- Customer details (Asiakkaan tiedot) ---- */}
+            <p className="-mb-1 text-xs font-semibold uppercase tracking-wide text-content-tertiary sm:col-span-2 lg:col-span-3">
+              Kunduppgifter
+            </p>
             {/* Customer name */}
             <div>
               <label className={labelCls}>Kundnamn *</label>
@@ -502,13 +621,120 @@ export default function FakturorPage() {
                 className={inputCls}
               />
             </div>
+            {/* Telefon */}
+            <div>
+              <label className={labelCls}>Telefon</label>
+              <input
+                type="tel"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                placeholder="+358 40 123 4567"
+                className={inputCls}
+              />
+            </div>
+            {/* Gatuadress (Lähiosoite) */}
+            <div>
+              <label className={labelCls}>Gatuadress</label>
+              <input
+                type="text"
+                value={customerStreet}
+                onChange={(e) => setCustomerStreet(e.target.value)}
+                placeholder="Gatan 1"
+                className={inputCls}
+              />
+            </div>
+            {/* Postnummer (Postinumero) */}
+            <div>
+              <label className={labelCls}>Postnummer</label>
+              <input
+                type="text"
+                value={customerPostalCode}
+                onChange={(e) => setCustomerPostalCode(e.target.value)}
+                placeholder="00100"
+                className={inputCls}
+              />
+            </div>
+            {/* Postort (Postitoimipaikka) */}
+            <div>
+              <label className={labelCls}>Postort</label>
+              <input
+                type="text"
+                value={customerCity}
+                onChange={(e) => setCustomerCity(e.target.value)}
+                placeholder="Helsingfors"
+                className={inputCls}
+              />
+            </div>
+            {/* Land (Maa) */}
+            <div>
+              <label className={labelCls}>Land</label>
+              <input
+                type="text"
+                value={customerCountry}
+                onChange={(e) => setCustomerCountry(e.target.value)}
+                placeholder="FI"
+                className={inputCls}
+              />
+            </div>
+            {/* E-post (Sähköposti) */}
+            <div>
+              <label className={labelCls}>E-post</label>
+              <input
+                type="email"
+                value={customerEmail}
+                onChange={(e) => setCustomerEmail(e.target.value)}
+                placeholder="faktura@kund.fi"
+                className={inputCls}
+              />
+            </div>
+            {/* Faktureringssätt (Laskutustapa) */}
+            <div>
+              <label className={labelCls}>Faktureringssätt</label>
+              <select
+                value={customerBillingMethod}
+                onChange={(e) => setCustomerBillingMethod(e.target.value)}
+                className={inputCls}
+              >
+                {BILLING_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* ---- Invoice details ---- */}
+            <p className="-mb-1 mt-2 text-xs font-semibold uppercase tracking-wide text-content-tertiary sm:col-span-2 lg:col-span-3">
+              Fakturauppgifter
+            </p>
             {/* Fakturadatum */}
             <div>
               <label className={labelCls}>Fakturadatum *</label>
               <input
                 type="date"
                 value={invoiceDate}
-                onChange={(e) => setInvoiceDate(e.target.value)}
+                onChange={(e) => {
+                  const newDate = e.target.value;
+                  setInvoiceDate(newDate);
+                  recomputeDue(newDate, customerPaymentTerm);
+                }}
+                className={inputCls}
+              />
+            </div>
+            {/* Betalningstid (Maksuaika) — drives the due date */}
+            <div>
+              <label className={labelCls}>Betalningstid (dagar)</label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={customerPaymentTerm}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setCustomerPaymentTerm(v);
+                  recomputeDue(invoiceDate, v);
+                }}
+                placeholder={defaultDueDays || "14"}
                 className={inputCls}
               />
             </div>
@@ -519,28 +745,6 @@ export default function FakturorPage() {
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className={inputCls}
-              />
-            </div>
-            {/* Address */}
-            <div className="sm:col-span-2 lg:col-span-2">
-              <label className={labelCls}>Kundadress</label>
-              <input
-                type="text"
-                value={customerAddress}
-                onChange={(e) => setCustomerAddress(e.target.value)}
-                placeholder="Gatan 1, 00100 Helsingfors"
-                className={inputCls}
-              />
-            </div>
-            {/* Fakturarubrik / aihe */}
-            <div className="sm:col-span-2 lg:col-span-3">
-              <label className={labelCls}>Fakturarubrik (valfri)</label>
-              <input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="t.ex. Björn Borg Helsinki10, 2026"
                 className={inputCls}
               />
             </div>
@@ -577,6 +781,17 @@ export default function FakturorPage() {
                 value={complaintDays}
                 onChange={(e) => setComplaintDays(e.target.value)}
                 placeholder="8"
+                className={inputCls}
+              />
+            </div>
+            {/* Fakturarubrik / aihe */}
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className={labelCls}>Fakturarubrik (valfri)</label>
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="t.ex. Björn Borg Helsinki10, 2026"
                 className={inputCls}
               />
             </div>

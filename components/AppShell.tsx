@@ -29,6 +29,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     queued: number;
     paid: number;
     paymentsQueued: number;
+    paymentsDuplicate: number;
   } | null>(null);
 
   useEffect(() => {
@@ -44,9 +45,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             ? await post("/api/raw/process")
             : await post("/api/raw/autorun").then((d) => (d?.ran ? d.summary : null));
         if (cancelled || !summary) return;
-        const { booked = 0, queued = 0, paid = 0, paymentsQueued = 0 } = summary;
-        if (booked + queued + paid + paymentsQueued > 0) {
-          setInboxNotice({ booked, queued, paid, paymentsQueued });
+        const { booked = 0, queued = 0, paid = 0, paymentsQueued = 0, paymentsDuplicate = 0 } = summary;
+        if (booked + queued + paid + paymentsQueued + paymentsDuplicate > 0) {
+          setInboxNotice({ booked, queued, paid, paymentsQueued, paymentsDuplicate });
           window.dispatchEvent(new CustomEvent("duudin:inbox-processed"));
         }
       } catch {
@@ -155,6 +156,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   inboxNotice.queued ? `${inboxNotice.queued} i kö` : null,
                   inboxNotice.paymentsQueued
                     ? `${inboxNotice.paymentsQueued} betalning${inboxNotice.paymentsQueued === 1 ? "" : "ar"} att granska`
+                    : null,
+                  inboxNotice.paymentsDuplicate
+                    ? `${inboxNotice.paymentsDuplicate} dubblett${inboxNotice.paymentsDuplicate === 1 ? "" : "er"} hoppades över`
                     : null,
                 ]
                   .filter(Boolean)

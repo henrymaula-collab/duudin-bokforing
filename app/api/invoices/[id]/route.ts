@@ -88,6 +88,14 @@ export async function PUT(
         name: inv.customer_name,
         business_id: inv.customer_business_id,
         address: inv.customer_address,
+        street_address: inv.customer_street_address ?? null,
+        postal_code: inv.customer_postal_code ?? null,
+        city: inv.customer_city ?? null,
+        country: inv.customer_country ?? null,
+        phone: inv.customer_phone ?? null,
+        email: inv.customer_email ?? null,
+        billing_method: inv.customer_billing_method ?? null,
+        payment_term_days: inv.customer_payment_term_days ?? null,
         language: inv.language,
       });
     }

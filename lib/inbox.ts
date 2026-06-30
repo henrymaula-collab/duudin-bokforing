@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDb, insertVoucher, RAW_DIR, PROCESSED_DIR, RECEIPTS_DIR } from "@/lib/db";
 import { analyzeDocument } from "@/lib/anthropic";
-import { payInvoice, findOpenInvoiceByReference, computeTotals } from "@/lib/invoices";
+import { payInvoice, findOpenInvoiceByReference, findOpenInvoiceByAmount, computeTotals } from "@/lib/invoices";
 import type { VoucherProposal, PaymentExtraction } from "@/lib/types";
 
 // Receipts at/above this confidence are booked automatically; below it they go to
@@ -153,7 +153,9 @@ export function deletePending(id: number): void {
 
 // "match" is only used for the live "Bokför nu" inline confirm card (exact match,
 // shown for a one-click confirm); it is never stored in the pending_payments queue.
-export type PaymentReason = "match" | "amount-mismatch" | "no-match" | "low-confidence";
+// "amount-match" = the reference matched nothing but the amount uniquely matched one
+// open invoice, so that invoice is suggested for a one-click confirm (not auto-paid).
+export type PaymentReason = "match" | "amount-match" | "amount-mismatch" | "no-match" | "low-confidence";
 
 export interface PendingPayment {
   id: number;
@@ -257,16 +259,76 @@ export function deletePendingPayment(id: number): void {
   getDb().prepare("DELETE FROM pending_payments WHERE id = ?").run(id);
 }
 
+// ── Payment de-duplication (one payment can arrive as several screenshots) ──
+// A single bank payment is often photographed as TWO screenshots (the top of the
+// confirmation and the scrolled-down details). They must collapse to ONE booking.
+// We fingerprint every payment we've already handled and skip repeats. The soft
+// key (reference + amount) is present on every screenshot of the same payment; the
+// archive code (arkistointitunnus), when visible, is a strong secondary key.
+
+function initSeenPayments(): void {
+  getDb().exec(`
+    CREATE TABLE IF NOT EXISTS seen_payments (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      soft_key     TEXT,
+      archive_code TEXT,
+      reference    TEXT,
+      amount       REAL,
+      paid_date    TEXT,
+      outcome      TEXT,
+      ref_id       INTEGER,
+      created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_seen_payments_soft ON seen_payments(soft_key);
+    CREATE INDEX IF NOT EXISTS idx_seen_payments_archive ON seen_payments(archive_code);
+  `);
+}
+
+const digitsOnly = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
+
+// Stable key shared by every screenshot of the same payment: reference + amount.
+// (Deliberately excludes paid_date, which one crop may omit; an invoice is paid
+// once, so reference+amount collision between two real payments is negligible.)
+function paymentSoftKey(p: PaymentExtraction): string {
+  return `${digitsOnly(p.reference)}|${Math.round((p.amount ?? 0) * 100)}`;
+}
+function paymentArchiveKey(p: PaymentExtraction): string {
+  return (p.archive_code ?? "").replace(/\s/g, "").toUpperCase();
+}
+
+/** True if a payment with the same soft key (or archive code) was already handled. */
+export function isDuplicatePayment(p: PaymentExtraction): boolean {
+  initSeenPayments();
+  const db = getDb();
+  const soft = paymentSoftKey(p);
+  if (db.prepare("SELECT 1 FROM seen_payments WHERE soft_key = ? LIMIT 1").get(soft)) return true;
+  const arch = paymentArchiveKey(p);
+  if (arch && db.prepare("SELECT 1 FROM seen_payments WHERE archive_code = ? LIMIT 1").get(arch)) return true;
+  return false;
+}
+
+/** Record a handled payment so later screenshots of it are recognised as duplicates. */
+export function recordSeenPayment(p: PaymentExtraction, outcome: "paid" | "queued", refId: number | null): void {
+  initSeenPayments();
+  getDb()
+    .prepare(
+      `INSERT INTO seen_payments (soft_key, archive_code, reference, amount, paid_date, outcome, ref_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(paymentSoftKey(p), paymentArchiveKey(p) || null, p.reference, p.amount, p.paid_date ?? null, outcome, refId);
+}
+
 // Apply a payment confirmation: auto-pay the matched invoice when reference AND
 // amount match exactly (Henry's choice), otherwise queue it for one-click review.
+// When the reference matches nothing, fall back to a UNIQUE amount match and
+// suggest that invoice (queued, not auto-paid — the reference didn't line up).
 function routePayment(
   payment: PaymentExtraction,
   rawName: string,
   receiptFile: string,
-): { outcome: "paid" | "queued"; invoiceNumber?: number; reason?: PaymentReason } {
-  const match = findOpenInvoiceByReference(payment.reference);
+): { outcome: "paid" | "queued"; invoiceNumber?: number; reason?: PaymentReason; pendingId?: number } {
   const queue = (matchId: number | null, reason: PaymentReason) => {
-    addPendingPayment({
+    const pendingId = addPendingPayment({
       raw_filename: rawName,
       receipt_file: receiptFile,
       reference: payment.reference,
@@ -278,10 +340,15 @@ function routePayment(
       reason,
       notes: payment.notes ?? null,
     });
-    return { outcome: "queued" as const, reason };
+    return { outcome: "queued" as const, reason, pendingId };
   };
 
-  if (!match) return queue(null, "no-match");
+  const match = findOpenInvoiceByReference(payment.reference);
+  if (!match) {
+    // Reference matched no invoice — try to suggest one by a unique amount match.
+    const byAmount = findOpenInvoiceByAmount(payment.amount);
+    return byAmount ? queue(byAmount.id, "amount-match") : queue(null, "no-match");
+  }
 
   const gross = Math.round(computeTotals(match.lines).gross * 100) / 100;
   const amountOk = Math.abs(gross - payment.amount) <= 0.01;
@@ -300,6 +367,7 @@ export interface InboxRunSummary {
   queued: number; // purchase receipts sent to the review queue
   paid: number; // payment confirmations that auto-marked an invoice paid
   paymentsQueued: number; // payment confirmations sent to the payment review queue
+  paymentsDuplicate: number; // payment screenshots skipped as a repeat of one already handled
   threshold: number;
   errors: { file: string; error: string }[];
 }
@@ -322,6 +390,7 @@ export async function processInbox(onEvent?: (msg: string) => void): Promise<Inb
   let queued = 0;
   let paid = 0;
   let paymentsQueued = 0;
+  let paymentsDuplicate = 0;
   const errors: { file: string; error: string }[] = [];
   onEvent?.(`${files.length} item(s) in the hög.`);
 
@@ -336,13 +405,21 @@ export async function processInbox(onEvent?: (msg: string) => void): Promise<Inb
       fs.writeFileSync(path.join(RECEIPTS_DIR, receiptFile), buf);
 
       if (analysis.kind === "payment") {
-        const r = routePayment(analysis.payment, f.name, receiptFile);
-        if (r.outcome === "paid") {
-          paid++;
-          onEvent?.(`€ paid invoice #${r.invoiceNumber}  (ref ${analysis.payment.reference}, ${analysis.payment.amount})`);
+        const p = analysis.payment;
+        if (isDuplicatePayment(p)) {
+          // A second screenshot of a payment we already handled — skip, don't re-book/re-queue.
+          paymentsDuplicate++;
+          onEvent?.(`⊘ duplicate payment skipped  (ref ${p.reference}, ${p.amount}) — same as one already processed`);
         } else {
-          paymentsQueued++;
-          onEvent?.(`• payment queued  (${r.reason}, ref ${analysis.payment.reference}) → review`);
+          const r = routePayment(p, f.name, receiptFile);
+          recordSeenPayment(p, r.outcome, r.outcome === "paid" ? (r.invoiceNumber ?? null) : (r.pendingId ?? null));
+          if (r.outcome === "paid") {
+            paid++;
+            onEvent?.(`€ paid invoice #${r.invoiceNumber}  (ref ${p.reference}, ${p.amount})`);
+          } else {
+            paymentsQueued++;
+            onEvent?.(`• payment queued  (${r.reason}, ref ${p.reference}) → review`);
+          }
         }
       } else {
         const proposal = analysis.voucher;
@@ -365,7 +442,7 @@ export async function processInbox(onEvent?: (msg: string) => void): Promise<Inb
     }
   }
 
-  return { processed: files.length, booked, queued, paid, paymentsQueued, threshold: AUTO_BOOK_CONFIDENCE, errors };
+  return { processed: files.length, booked, queued, paid, paymentsQueued, paymentsDuplicate, threshold: AUTO_BOOK_CONFIDENCE, errors };
 }
 
 // ── Weekly auto-run (in-app, triggered when the app is opened) ─────────────

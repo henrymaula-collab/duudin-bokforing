@@ -33,6 +33,14 @@ export async function POST(req: NextRequest) {
         name: invoice.customer_name.trim(),
         business_id: invoice.customer_business_id ?? null,
         address: invoice.customer_address ?? null,
+        street_address: invoice.customer_street_address ?? null,
+        postal_code: invoice.customer_postal_code ?? null,
+        city: invoice.customer_city ?? null,
+        country: invoice.customer_country ?? null,
+        phone: invoice.customer_phone ?? null,
+        email: invoice.customer_email ?? null,
+        billing_method: invoice.customer_billing_method ?? null,
+        payment_term_days: invoice.customer_payment_term_days ?? null,
         language: invoice.language,
       });
       invoice.customer_id = customerId;

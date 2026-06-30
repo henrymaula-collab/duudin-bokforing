@@ -128,6 +128,11 @@ const RECORD_PAYMENT_TOOL: Anthropic.Tool = {
       amount: { type: "number", description: "Paid amount in EUR." },
       payer: { type: "string", description: "Who paid — the name on the transfer, if shown." },
       paid_date: { type: "string", description: "Payment date, ISO YYYY-MM-DD, if shown." },
+      archive_code: {
+        type: "string",
+        description:
+          "The bank archive id for this transaction (arkistointitunnus / arkiveringskod / 'Arkiveringskod'), if shown — a unique per-transaction code. Leave empty if not visible.",
+      },
       confidence: {
         type: "number",
         description: "0..1 confidence this is a payment confirmation and the reference + amount are read correctly.",
@@ -143,7 +148,7 @@ const SYSTEM_WITH_PAYMENTS = `${SYSTEM}
 ## Before anything else: is this a purchase receipt or a PAYMENT CONFIRMATION?
 Most images are purchase receipts (we bought something) → call \`record_voucher\` as described above.
 But some images are **payment confirmations**: a bank or payment-app screenshot showing that one of OUR OWN sales invoices was paid by a customer. Tell-tale signs: it shows a **reference number** (viitenumero / viite / referens), a paid **amount**, a **payer/maksaja**, and a date; it looks like an incoming bank transfer / tilisiirto notification, not a store or vendor purchase receipt for goods or services.
-- If it is a payment confirmation → call \`record_payment\` (extract the reference number as DIGITS ONLY, plus amount, payer and the payment date if shown).
+- If it is a payment confirmation → call \`record_payment\` (extract the reference number as DIGITS ONLY, plus amount, payer, the payment date, and the bank **archive code** (arkistointitunnus / arkiveringskod) if shown). A single payment is sometimes sent as TWO screenshots (the top of the confirmation and the scrolled-down details) — just read whatever this one image shows; the app de-duplicates them by reference + amount.
 - Otherwise → call \`record_voucher\`.
 Call exactly ONE of the two tools.`;
 

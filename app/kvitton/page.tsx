@@ -18,6 +18,7 @@ interface ProcessSummary {
   queued: number;
   paid: number;
   paymentsQueued: number;
+  paymentsDuplicate: number;
   threshold: number;
   errors: { file: string; error: string }[];
 }
@@ -313,6 +314,7 @@ export default function KvittonPage() {
             {summary.booked} bokförda automatiskt · {summary.queued} till granskning
             {summary.paid ? ` · ${summary.paid} faktura${summary.paid === 1 ? "" : "or"} betald` : ""}
             {summary.paymentsQueued ? ` · ${summary.paymentsQueued} betalning${summary.paymentsQueued === 1 ? "" : "ar"} att granska` : ""}
+            {summary.paymentsDuplicate ? ` · ${summary.paymentsDuplicate} dubblett${summary.paymentsDuplicate === 1 ? "" : "er"} hoppades över` : ""}
             {summary.errors.length ? ` · ${summary.errors.length} fel` : ""} (av {summary.processed}).
           </div>
         ) : null}

@@ -253,12 +253,26 @@ export function findOpenInvoiceByReference(reference: string): Invoice | null {
   return listOpenInvoices().find((i) => normalizeReference(i.viitenumero) === target) ?? null;
 }
 
+/**
+ * Fallback for when a payment's reference doesn't match any invoice (e.g. the
+ * customer paid against an invoice number from a different system): find an open
+ * invoice whose gross equals the paid amount. Returns it ONLY when exactly one
+ * open invoice matches the amount — an ambiguous amount returns null so the
+ * payment stays in the review queue rather than being misapplied.
+ */
+export function findOpenInvoiceByAmount(amount: number, tolerance = 0.01): Invoice | null {
+  const hits = listOpenInvoices().filter(
+    (i) => Math.abs(round2(computeTotals(i.lines).gross) - amount) <= tolerance,
+  );
+  return hits.length === 1 ? hits[0] : null;
+}
+
 export interface CreateInvoicePayload {
   date: string;
   due_date: string;
   customer_name: string;
   customer_business_id?: string;
-  customer_address?: string;
+  customer_address?: string; // composed single/multi-line snapshot shown on the invoice
   notes?: string;
   language?: string; // 'fi' | 'sv' | 'en' — defaults to 'fi'
   customer_id?: number | null; // saved-customer link, if picked
@@ -267,6 +281,17 @@ export interface CreateInvoicePayload {
   penalty_interest?: number | null;
   complaint_days?: number | null;
   lines: InvoiceLine[];
+  // Structured customer fields ("Asiakkaan tiedot") — not stored on the invoice
+  // itself; forwarded by the API route to upsertCustomer so the saved customer
+  // record keeps them. The invoice only snapshots `customer_address` (composed).
+  customer_street_address?: string | null;
+  customer_postal_code?: string | null;
+  customer_city?: string | null;
+  customer_country?: string | null;
+  customer_phone?: string | null;
+  customer_email?: string | null;
+  customer_billing_method?: string | null;
+  customer_payment_term_days?: number | null;
 }
 
 export function createInvoice(payload: CreateInvoicePayload): { id: number; number: number; viitenumero: string } {

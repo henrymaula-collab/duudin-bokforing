@@ -58,6 +58,15 @@ const CONTACT_FIELDS: FieldDef[] = [
 
 const INVOICE_FIELDS: FieldDef[] = [
   {
+    key: "invoice_show_logo",
+    label: "Visa logga på faktura",
+    type: "select",
+    options: [
+      { value: "true", label: "Ja" },
+      { value: "false", label: "Nej" },
+    ],
+  },
+  {
     key: "invoice_default_language",
     label: "Standardspråk på faktura",
     type: "select",
@@ -69,6 +78,7 @@ const INVOICE_FIELDS: FieldDef[] = [
   },
   { key: "penalty_interest_default", label: "Dröjsmålsränta % (standard)", type: "text" },
   { key: "complaint_days_default", label: "Anmärkningstid, dagar (standard)", type: "text" },
+  { key: "due_days_default", label: "Betalningstid, dagar (standard)", type: "text" },
 ];
 
 const inputCls =

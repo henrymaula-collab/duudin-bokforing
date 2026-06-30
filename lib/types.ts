@@ -49,6 +49,7 @@ export interface PaymentExtraction {
   amount: number; // paid amount, EUR
   payer?: string | null; // who paid (name on the transfer)
   paid_date?: string | null; // ISO date of the payment, if shown
+  archive_code?: string | null; // bank archive id (arkistointitunnus / arkiveringskod) — unique per transaction
   confidence: number; // 0..1
   notes?: string | null;
 }

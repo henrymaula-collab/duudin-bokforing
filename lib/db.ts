@@ -33,12 +33,14 @@ const DEFAULT_SETTINGS: Settings = {
   default_bank_account: "1910",
   // Invoice / sender presentation
   logo_path: "", // uploaded logo filename in data/ (shown on invoices + reports; text always shows too)
+  invoice_show_logo: "true", // "true" | "false" — toggle the logo on the invoice document (company name always shows)
   bank_name: "", // e.g. "S-Pankki" — printed on the tilisiirto giro block
   email: "", // sender email shown on invoices
   homepage: "", // sender website shown on invoices
   invoice_default_language: "fi", // fi | sv | en — default for a new invoice when the customer has none
   penalty_interest_default: "", // viivästyskorko % prefilled on new invoices (e.g. "8")
   complaint_days_default: "", // huomautusaika in days (e.g. "8")
+  due_days_default: "14", // default payment terms in days (e.g. "14")
 };
 
 // Cache the connection across Next.js dev hot-reloads.
