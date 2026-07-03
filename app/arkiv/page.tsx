@@ -21,6 +21,7 @@ interface ArchiveVoucher {
   counterparty: string | null;
   description: string | null;
   total_gross: number;
+  invoice: { id: number; number: number; role: "sale" | "payment" } | null;
   documents: ArchiveDocument[];
 }
 
@@ -200,7 +201,18 @@ export default function ArkivPage() {
                     <td className="tnum px-2 py-2.5 text-right font-semibold text-content">{eur(v.total_gross)}</td>
                     <td className="px-5 py-2.5">
                       {v.documents.length === 0 ? (
-                        <span className="text-xs text-content-tertiary">—</span>
+                        v.invoice ? (
+                          // Invoice-born voucher: the invoice document IS the underlag.
+                          <Link
+                            href={`/fakturor/${v.invoice.id}`}
+                            title={v.invoice.role === "sale" ? "Försäljningsverifikat — fakturan är underlaget" : "Betalning av fakturan"}
+                            className="inline-flex w-fit items-center rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-content-secondary hover:text-content transition-colors"
+                          >
+                            Faktura #{v.invoice.number}
+                          </Link>
+                        ) : (
+                          <span className="text-xs text-content-tertiary">—</span>
+                        )
                       ) : (
                         <div className="flex flex-wrap items-center gap-1.5">
                           {v.documents.map((doc, i) => {
@@ -253,7 +265,7 @@ export default function ArkivPage() {
               <li key={inv.id}>
                 <Link
                   href={`/fakturor/${inv.id}`}
-                  className="flex items-center justify-between gap-4 px-5 py-3 hover:bg-surface-muted transition-colors"
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 hover:bg-surface-muted transition-colors"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="tnum text-sm font-semibold text-content">#{inv.number}</span>

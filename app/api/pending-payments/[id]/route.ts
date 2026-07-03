@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPendingPayment, deletePendingPayment } from "@/lib/inbox";
 import { payInvoice } from "@/lib/invoices";
+import { addVoucherDocument } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -19,6 +20,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const { voucherId, number } = payInvoice(invoiceId, body.paid_date || pending.paid_date || undefined);
+    // The screenshot is the underlag for the settlement voucher — attach it.
+    if (pending.receipt_file) {
+      addVoucherDocument(voucherId, {
+        stored_filename: pending.receipt_file,
+        original_filename: pending.raw_filename,
+        kind: "payment",
+      });
+    }
     deletePendingPayment(Number(id));
     return NextResponse.json({ ok: true, voucherId, invoiceNumber: number });
   } catch (err) {

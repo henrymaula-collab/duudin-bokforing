@@ -55,12 +55,22 @@ function documentsByVoucher(): Map<number, ArchiveDocument[]> {
 
 export async function GET() {
   const docs = documentsByVoucher();
+  // Invoice-born vouchers have no image by design — the invoice IS the underlag.
+  // Map voucher-id → its invoice so the UI can link there instead of showing "—".
+  const allInvoices = listInvoices();
+  const invoiceByVoucher = new Map<number, { id: number; number: number; role: "sale" | "payment" }>();
+  for (const i of allInvoices) {
+    if (i.voucher_id) invoiceByVoucher.set(i.voucher_id, { id: i.id, number: i.number, role: "sale" });
+    if (i.payment_voucher_id) invoiceByVoucher.set(i.payment_voucher_id, { id: i.id, number: i.number, role: "payment" });
+  }
+
   const vouchers = getVouchers().map((v) => ({
     id: v.id,
     date: v.date,
     counterparty: v.counterparty ?? null,
     description: v.description ?? null,
     total_gross: v.total_gross,
+    invoice: invoiceByVoucher.get(v.id) ?? null,
     documents:
       docs.get(v.id) ??
       (v.receipt_path
@@ -68,7 +78,7 @@ export async function GET() {
         : []),
   }));
 
-  const invoices = listInvoices().map((i) => ({
+  const invoices = allInvoices.map((i) => ({
     id: i.id,
     number: i.number,
     date: i.date,

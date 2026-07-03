@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getDb, insertVoucher, RAW_DIR, PROCESSED_DIR, RECEIPTS_DIR } from "@/lib/db";
+import { getDb, insertVoucher, addVoucherDocument, RAW_DIR, PROCESSED_DIR, RECEIPTS_DIR } from "@/lib/db";
 import { analyzeDocument } from "@/lib/anthropic";
 import { payInvoice, findOpenInvoiceByReference, findOpenInvoiceByAmount, computeTotals } from "@/lib/invoices";
 import type { VoucherProposal, PaymentExtraction } from "@/lib/types";
@@ -458,6 +458,7 @@ function routePayment(
   payment: PaymentExtraction,
   rawName: string,
   receiptFile: string,
+  documents: PendingDocument[] = [],
 ): { outcome: "paid" | "queued"; invoiceNumber?: number; reason?: PaymentReason; pendingId?: number } {
   const queue = (matchId: number | null, reason: PaymentReason) => {
     const pendingId = addPendingPayment({
@@ -485,7 +486,16 @@ function routePayment(
   const gross = Math.round(computeTotals(match.lines).gross * 100) / 100;
   const amountOk = Math.abs(gross - payment.amount) <= 0.01;
   if (amountOk && payment.confidence >= 0.6) {
-    payInvoice(match.id, payment.paid_date || undefined);
+    const { voucherId } = payInvoice(match.id, payment.paid_date || undefined);
+    // The screenshot(s) are the underlag for the settlement voucher — attach them.
+    for (const d of documents) {
+      addVoucherDocument(voucherId, {
+        stored_filename: d.stored_filename,
+        original_filename: d.original_filename ?? null,
+        description: d.description ?? null,
+        kind: "payment",
+      });
+    }
     return { outcome: "paid", invoiceNumber: match.number };
   }
   return queue(match.id, amountOk ? "low-confidence" : "amount-mismatch");
@@ -575,7 +585,7 @@ export async function processInbox(onEvent?: (msg: string) => void): Promise<Inb
           paymentsDuplicate++;
           onEvent?.(`⊘ duplicate payment skipped  (ref ${p.reference}, ${p.amount}) — same as one already processed`);
         } else {
-          const r = routePayment(p, firstName, receiptFile);
+          const r = routePayment(p, firstName, receiptFile, documents);
           recordSeenPayment(p, r.outcome, r.outcome === "paid" ? (r.invoiceNumber ?? null) : (r.pendingId ?? null));
           if (r.outcome === "paid") {
             paid++;

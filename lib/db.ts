@@ -260,6 +260,15 @@ export function deleteVoucher(id: number): void {
   }
 }
 
+/** Attach a document to an existing voucher (e.g. the payment screenshot that settled an invoice). */
+export function addVoucherDocument(voucherId: number, d: VoucherDocumentInput): void {
+  getDb()
+    .prepare(
+      "INSERT INTO voucher_documents (voucher_id, stored_filename, original_filename, description, kind) VALUES (?, ?, ?, ?, ?)",
+    )
+    .run(voucherId, d.stored_filename, d.original_filename ?? null, d.description ?? null, d.kind ?? null);
+}
+
 export function getVoucherDocuments(voucherId: number): VoucherDocument[] {
   return getDb()
     .prepare(

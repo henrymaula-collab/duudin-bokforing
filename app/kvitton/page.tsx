@@ -124,12 +124,13 @@ export default function KvittonPage() {
   );
 
   // Confirm a payment detected in the live dropzone → mark the chosen invoice paid.
+  // The stored screenshot follows along and is attached to the settlement voucher.
   const confirmLivePayment = useCallback(
     async (invoiceId: number, paidDate: string) => {
       const r = await fetch(`/api/invoices/${invoiceId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "pay", paid_date: paidDate }),
+        body: JSON.stringify({ action: "pay", paid_date: paidDate, receipt_file: livePayment?.receipt_file ?? receiptFile }),
       });
       if (r.ok) {
         setLivePayment(null);
@@ -141,7 +142,7 @@ export default function KvittonPage() {
         setError(d.error || "Kunde inte markera fakturan som betald.");
       }
     },
-    [previewUrl, loadVouchers, loadInvoices],
+    [previewUrl, loadVouchers, loadInvoices, livePayment, receiptFile],
   );
 
   const handleApprove = useCallback(

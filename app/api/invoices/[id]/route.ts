@@ -10,6 +10,7 @@ import {
 } from "@/lib/invoices";
 import type { CreateInvoicePayload } from "@/lib/invoices";
 import { upsertCustomer } from "@/lib/customers";
+import { addVoucherDocument } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -46,7 +47,11 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params;
-    const body = (await req.json().catch(() => ({}))) as { action?: string; paid_date?: string };
+    const body = (await req.json().catch(() => ({}))) as {
+      action?: string;
+      paid_date?: string;
+      receipt_file?: string; // stored payment-screenshot filename → attached to the settlement voucher
+    };
 
     if (body.action === "book") {
       const { voucherId, number } = bookInvoice(Number(id));
@@ -58,6 +63,9 @@ export async function PATCH(
       const pad = (n: number) => String(n).padStart(2, "0");
       const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
       const { voucherId, number } = payInvoice(Number(id), body.paid_date || today);
+      if (body.receipt_file) {
+        addVoucherDocument(voucherId, { stored_filename: body.receipt_file, kind: "payment" });
+      }
       return NextResponse.json({ ok: true, voucherId, number });
     }
 
