@@ -1,24 +1,41 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Account, VoucherEntry, VoucherProposal } from "@/lib/types";
 import { eur, PAYMENT_LABELS } from "@/lib/format";
 
 export default function VoucherProposalCard({
   proposal,
   previewUrl,
+  previewUrls,
+  priorContext,
   accounts,
   onApprove,
   onDiscard,
+  onRerun,
+  attachSlot,
 }: {
   proposal: VoucherProposal;
   previewUrl: string | null;
+  previewUrls?: string[]; // several attached documents (falls back to previewUrl)
+  priorContext?: string | null; // owner context already fed to the AI (captions + earlier re-runs)
   accounts: Account[];
   onApprove: (p: VoucherProposal) => void | Promise<void>;
   onDiscard: () => void;
+  onRerun?: (context: string) => void | Promise<void>; // re-run the AI with extra owner context
+  attachSlot?: React.ReactNode; // e.g. "attach one more image" controls
 }) {
   const [draft, setDraft] = useState<VoucherProposal>(proposal);
   const [saving, setSaving] = useState(false);
+  const [context, setContext] = useState("");
+  const [rerunning, setRerunning] = useState(false);
+
+  // A re-run replaces the proposal from outside — sync the editable draft to it.
+  useEffect(() => {
+    setDraft(proposal);
+  }, [proposal]);
+
+  const images = (previewUrls && previewUrls.length > 0 ? previewUrls : previewUrl ? [previewUrl] : []).filter(Boolean);
 
   const totals = useMemo(() => {
     const debit = draft.entries.reduce((s, e) => s + (Number(e.debit) || 0), 0);
@@ -56,16 +73,24 @@ export default function VoucherProposalCard({
       </div>
 
       <div className="grid gap-5 p-5 lg:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
-        {/* Receipt preview */}
-        <div className="order-2 lg:order-1">
-          {previewUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewUrl} alt="Kvitto" className="max-h-[420px] w-full rounded-lg border border-border object-contain" />
+        {/* Receipt preview — one event can have several documents (faktura + betalningsbevis) */}
+        <div className="order-2 space-y-2 lg:order-1">
+          {images.length > 0 ? (
+            images.map((url, i) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={url}
+                src={url}
+                alt={images.length > 1 ? `Dokument ${i + 1}` : "Kvitto"}
+                className={`${images.length > 1 ? "max-h-[280px]" : "max-h-[420px]"} w-full rounded-lg border border-border object-contain`}
+              />
+            ))
           ) : (
             <div className="flex h-32 items-center justify-center rounded-lg border border-border bg-surface-muted text-xs text-content-tertiary">
               PDF — ingen förhandsvisning
             </div>
           )}
+          {attachSlot}
         </div>
 
         {/* Editable voucher */}
@@ -157,6 +182,40 @@ export default function VoucherProposalCard({
               <span className="font-semibold">Claudes anteckning: </span>
               {draft.notes}
             </p>
+          ) : null}
+
+          {/* Owner context → re-run: when the AI got it wrong, explain and let it try again */}
+          {onRerun ? (
+            <div className="space-y-1.5 rounded-lg border border-border-subtle bg-surface-muted p-3">
+              {priorContext ? (
+                <p className="text-xs text-content-tertiary">
+                  <span className="font-semibold">Tidigare kontext: </span>
+                  {priorContext}
+                </p>
+              ) : null}
+              <textarea
+                className="w-full resize-y rounded border border-border bg-surface px-2 py-1.5 text-sm focus:border-content focus:outline-none"
+                rows={2}
+                placeholder="Mer kontext till AI:n — t.ex. 'betalat med företagskortet ****8312, momsen framgår av fakturan'"
+                value={context}
+                onChange={(e) => setContext(e.target.value)}
+              />
+              <button
+                disabled={rerunning || (!context.trim() && !priorContext)}
+                onClick={async () => {
+                  setRerunning(true);
+                  try {
+                    await onRerun(context.trim());
+                    setContext("");
+                  } finally {
+                    setRerunning(false);
+                  }
+                }}
+                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {rerunning ? "Kör om…" : "↻ Kör om med AI"}
+              </button>
+            </div>
           ) : null}
 
           <div className="flex gap-2 pt-1">

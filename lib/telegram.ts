@@ -10,7 +10,7 @@
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_CHAT_ID
 
 import { createClient } from "@supabase/supabase-js";
-import { saveRawFile } from "./inbox";
+import { saveRawFile, setRawCaption, setRawGroup } from "./inbox";
 import { getDb } from "./db";
 
 export interface TelegramSyncResult {
@@ -26,6 +26,49 @@ interface ReceiptRow {
   file_id: string;
   file_unique_id: string | null;
   file_name: string | null;
+  caption: string | null; // the text Henry typed with the photo — owner context for the AI
+  sent_at: string | null; // Telegram message date — used to detect albums
+}
+
+// ── Album detection ────────────────────────────────────────────────────────
+// Photos sent TOGETHER in one Telegram message (an album / media group) document
+// ONE purchase — the invoice + the payment confirmation, two crops of a receipt.
+// Telegram delivers each album photo as its own message but with (near-)identical
+// timestamps and consecutive message ids, and the relay doesn't store the
+// media_group_id — so: consecutive rows ≤ 2 s apart = one album. Grouped files
+// are booked by processInbox as ONE event with every image attached.
+
+export interface GroupableRow {
+  id: number;
+  message_id: number | null;
+  sent_at: string | null;
+}
+
+/** Map row-id → shared group key for every row that belongs to an album (≥ 2 photos). */
+export function assignAlbumGroups(rows: GroupableRow[]): Map<number, string> {
+  const sorted = [...rows].sort((a, b) => (a.message_id ?? a.id) - (b.message_id ?? b.id));
+  const out = new Map<number, string>();
+  let group: GroupableRow[] = [];
+  const flush = () => {
+    if (group.length >= 2) {
+      const key = `tg-album-${group[0].message_id ?? group[0].id}`;
+      for (const r of group) out.set(r.id, key);
+    }
+    group = [];
+  };
+  for (const r of sorted) {
+    const t = Date.parse(r.sent_at ?? "");
+    const prev = group[group.length - 1];
+    const pt = prev ? Date.parse(prev.sent_at ?? "") : NaN;
+    if (prev && Number.isFinite(t) && Number.isFinite(pt) && Math.abs(t - pt) <= 2000) {
+      group.push(r);
+    } else {
+      flush();
+      group = [r];
+    }
+  }
+  flush();
+  return out;
 }
 
 function config() {
@@ -85,12 +128,13 @@ export async function syncTelegramReceipts(): Promise<TelegramSyncResult> {
   // Atomic claim: flip imported_at on every currently-pending row and get them back.
   let claim = supabase.from("telegram_receipts").update({ imported_at: nowIso }).is("imported_at", null);
   if (c.chat) claim = claim.eq("chat_id", Number(c.chat));
-  const { data: claimed, error } = await claim.select("id, message_id, file_id, file_unique_id, file_name");
+  const { data: claimed, error } = await claim.select("id, message_id, file_id, file_unique_id, file_name, caption, sent_at");
   if (error) return { configured: true, pulled: 0, skipped: 0, errors: [{ id: 0, error: error.message }] };
 
   let pulled = 0;
   let skipped = 0;
   const errors: { id: number; error: string }[] = [];
+  const albumGroups = assignAlbumGroups((claimed ?? []) as ReceiptRow[]);
 
   for (const row of (claimed ?? []) as ReceiptRow[]) {
     try {
@@ -100,7 +144,12 @@ export async function syncTelegramReceipts(): Promise<TelegramSyncResult> {
       }
       const { buf, ext } = await downloadTelegramFile(c.token!, row.file_id);
       const base = (row.file_name?.replace(/\.[^.]*$/, "") || `tg-${row.message_id ?? row.id}`);
-      saveRawFile(`${base}.${ext}`, buf);
+      const savedName = saveRawFile(`${base}.${ext}`, buf);
+      // Keep the caption linked to the saved file — processInbox feeds it to the AI.
+      if (row.caption) setRawCaption(savedName, row.caption);
+      // Album member? Tag it so processInbox books the whole album as ONE event.
+      const groupKey = albumGroups.get(row.id);
+      if (groupKey) setRawGroup(savedName, groupKey);
       markImportedLocal(row.file_unique_id);
       pulled++;
     } catch (e) {

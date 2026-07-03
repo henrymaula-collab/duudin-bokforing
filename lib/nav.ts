@@ -7,6 +7,7 @@ import {
   RiPercentLine,
   RiListCheck2,
   RiSettings3Line,
+  RiArchive2Line,
   type RemixiconComponentType,
 } from "@remixicon/react";
 
@@ -24,6 +25,7 @@ export const NAV: NavItem[] = [
   { href: "/fakturor", label: "Fakturor", Icon: RiBillLine, section: "Arbeta" },
   { href: "/rapporter", label: "Rapporter", Icon: RiBarChartBoxLine, section: "Arbeta" },
   { href: "/moms", label: "Moms (ALV)", Icon: RiPercentLine, section: "Arbeta" },
+  { href: "/arkiv", label: "Arkiv", Icon: RiArchive2Line, section: "Uppsättning" },
   { href: "/kontoplan", label: "Kontoplan", Icon: RiListCheck2, section: "Uppsättning" },
   { href: "/installningar", label: "Inställningar", Icon: RiSettings3Line, section: "Uppsättning" },
 ];

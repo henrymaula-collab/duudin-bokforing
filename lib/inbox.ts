@@ -81,19 +81,101 @@ export function moveRawToProcessed(name: string): void {
   if (fs.existsSync(from)) fs.renameSync(from, path.join(PROCESSED_DIR, safe));
 }
 
+// ── Raw-file captions (the Telegram photo caption / user description) ──────
+// The Telegram relay stores the caption Henry typed with a photo; the sync keeps
+// it here, keyed by the raw filename, and processInbox feeds it to the AI as
+// owner context. Deleted once the file has been processed.
+
+function initCaptions(): void {
+  getDb().exec(`
+    CREATE TABLE IF NOT EXISTS raw_captions (
+      filename   TEXT PRIMARY KEY,
+      caption    TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+}
+
+export function setRawCaption(filename: string, caption: string): void {
+  if (!caption.trim()) return;
+  initCaptions();
+  getDb()
+    .prepare("INSERT INTO raw_captions (filename, caption) VALUES (?, ?) ON CONFLICT(filename) DO UPDATE SET caption = excluded.caption")
+    .run(path.basename(filename), caption.trim());
+}
+
+export function getRawCaption(filename: string): string | null {
+  initCaptions();
+  const r = getDb().prepare("SELECT caption FROM raw_captions WHERE filename = ?").get(path.basename(filename)) as
+    | { caption: string }
+    | undefined;
+  return r?.caption ?? null;
+}
+
+export function deleteRawCaption(filename: string): void {
+  initCaptions();
+  getDb().prepare("DELETE FROM raw_captions WHERE filename = ?").run(path.basename(filename));
+}
+
+// ── Raw-file groups (a Telegram album = ONE bookkeeping event) ─────────────
+// Photos sent together in one Telegram message (an album) belong to the same
+// purchase — e.g. the invoice + the card-payment confirmation. The sync tags
+// each saved file with a shared group key; processInbox then analyzes the whole
+// group in ONE AI call → one voucher with every image attached.
+
+function initGroups(): void {
+  getDb().exec(`
+    CREATE TABLE IF NOT EXISTS raw_groups (
+      filename   TEXT PRIMARY KEY,
+      group_key  TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+}
+
+export function setRawGroup(filename: string, groupKey: string): void {
+  initGroups();
+  getDb()
+    .prepare("INSERT INTO raw_groups (filename, group_key) VALUES (?, ?) ON CONFLICT(filename) DO UPDATE SET group_key = excluded.group_key")
+    .run(path.basename(filename), groupKey);
+}
+
+export function getRawGroup(filename: string): string | null {
+  initGroups();
+  const r = getDb().prepare("SELECT group_key FROM raw_groups WHERE filename = ?").get(path.basename(filename)) as
+    | { group_key: string }
+    | undefined;
+  return r?.group_key ?? null;
+}
+
+export function deleteRawGroup(filename: string): void {
+  initGroups();
+  getDb().prepare("DELETE FROM raw_groups WHERE filename = ?").run(path.basename(filename));
+}
+
 // ── Pending review queue (low-confidence proposals) ───────────────────────
+
+// One attached document on a pending item (stored in data/receipts/ already).
+export interface PendingDocument {
+  stored_filename: string;
+  original_filename?: string | null;
+  description?: string | null; // caption that arrived with THIS image
+}
 
 export interface PendingVoucher {
   id: number;
   raw_filename: string;
-  receipt_file: string | null;
+  receipt_file: string | null; // legacy: first document
   confidence: number;
   proposal: VoucherProposal;
+  user_context: string | null; // accumulated owner free-text fed to the AI on re-runs
+  documents: PendingDocument[];
   created_at: string;
 }
 
 function init(): void {
-  getDb().exec(`
+  const db = getDb();
+  db.exec(`
     CREATE TABLE IF NOT EXISTS pending_vouchers (
       id           INTEGER PRIMARY KEY AUTOINCREMENT,
       raw_filename TEXT NOT NULL,
@@ -103,15 +185,31 @@ function init(): void {
       created_at   TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+  // Idempotent additions: owner context + multi-document support.
+  const cols = (db.prepare("PRAGMA table_info(pending_vouchers)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (!cols.includes("user_context")) db.exec("ALTER TABLE pending_vouchers ADD COLUMN user_context TEXT");
+  if (!cols.includes("documents")) db.exec("ALTER TABLE pending_vouchers ADD COLUMN documents TEXT");
 }
 
 function rowToPending(r: Record<string, unknown>): PendingVoucher {
+  let documents: PendingDocument[] = [];
+  try {
+    documents = r.documents ? (JSON.parse(r.documents as string) as PendingDocument[]) : [];
+  } catch {
+    documents = [];
+  }
+  // Legacy rows predate the documents column — surface receipt_file as the single doc.
+  if (documents.length === 0 && r.receipt_file) {
+    documents = [{ stored_filename: r.receipt_file as string, original_filename: r.raw_filename as string }];
+  }
   return {
     id: r.id as number,
     raw_filename: r.raw_filename as string,
     receipt_file: (r.receipt_file as string) ?? null,
     confidence: (r.confidence as number) ?? 0,
     proposal: JSON.parse(r.proposal as string) as VoucherProposal,
+    user_context: (r.user_context as string) ?? null,
+    documents,
     created_at: r.created_at as string,
   };
 }
@@ -121,12 +219,46 @@ export function addPending(p: {
   receipt_file: string | null;
   confidence: number;
   proposal: VoucherProposal;
+  user_context?: string | null;
+  documents?: PendingDocument[];
 }): number {
   init();
+  const documents: PendingDocument[] =
+    p.documents ?? (p.receipt_file ? [{ stored_filename: p.receipt_file, original_filename: p.raw_filename }] : []);
   const res = getDb()
-    .prepare("INSERT INTO pending_vouchers (raw_filename, receipt_file, confidence, proposal) VALUES (?, ?, ?, ?)")
-    .run(p.raw_filename, p.receipt_file, p.confidence, JSON.stringify(p.proposal));
+    .prepare(
+      "INSERT INTO pending_vouchers (raw_filename, receipt_file, confidence, proposal, user_context, documents) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .run(
+      p.raw_filename,
+      p.receipt_file ?? documents[0]?.stored_filename ?? null,
+      p.confidence,
+      JSON.stringify(p.proposal),
+      p.user_context ?? null,
+      JSON.stringify(documents),
+    );
   return Number(res.lastInsertRowid);
+}
+
+/** Overwrite a pending item's proposal/confidence/context after an AI re-run. */
+export function updatePendingProposal(id: number, proposal: VoucherProposal, userContext: string | null): void {
+  init();
+  const confidence = typeof proposal.confidence === "number" ? proposal.confidence : 0;
+  getDb()
+    .prepare("UPDATE pending_vouchers SET proposal = ?, confidence = ?, user_context = ? WHERE id = ?")
+    .run(JSON.stringify(proposal), confidence, userContext, id);
+}
+
+/** Attach one more stored document to a pending item (e.g. the payment screenshot). */
+export function addPendingDocument(id: number, doc: PendingDocument): PendingVoucher | null {
+  init();
+  const cur = getPending(id);
+  if (!cur) return null;
+  const documents = [...cur.documents, doc];
+  getDb()
+    .prepare("UPDATE pending_vouchers SET documents = ?, receipt_file = COALESCE(receipt_file, ?) WHERE id = ?")
+    .run(JSON.stringify(documents), doc.stored_filename, id);
+  return getPending(id);
 }
 
 export function listPending(): PendingVoucher[] {
@@ -394,15 +526,47 @@ export async function processInbox(onEvent?: (msg: string) => void): Promise<Inb
   const errors: { file: string; error: string }[] = [];
   onEvent?.(`${files.length} item(s) in the hög.`);
 
+  // Bundle files that arrived as ONE Telegram album (shared group key) into one
+  // unit — one AI call, one voucher, every image attached. Everything else is a
+  // singleton unit, exactly like before.
+  const units: RawFile[][] = [];
+  const byGroup = new Map<string, RawFile[]>();
   for (const f of files) {
-    try {
-      const buf = readRawFile(f.name);
-      const analysis = await analyzeDocument(buf.toString("base64"), mediaTypeForExt(f.ext));
+    const key = getRawGroup(f.name);
+    if (key) {
+      const existing = byGroup.get(key);
+      if (existing) {
+        existing.push(f);
+        continue;
+      }
+      const fresh = [f];
+      byGroup.set(key, fresh);
+      units.push(fresh);
+    } else {
+      units.push([f]);
+    }
+  }
 
-      // Preserve the original image so it stays attached to the voucher / payment.
+  for (const unit of units) {
+    const label = unit.map((u) => u.name).join(" + ");
+    try {
+      const parts = unit.map((f) => ({ f, buf: readRawFile(f.name), caption: getRawCaption(f.name) }));
+      // Every caption in the album becomes owner context for the AI.
+      const context = [...new Set(parts.map((p) => (p.caption ?? "").trim()).filter(Boolean))].join("\n") || undefined;
+      const analysis = await analyzeDocument(
+        parts.map((p) => ({ base64: p.buf.toString("base64"), mediaType: mediaTypeForExt(p.f.ext) })),
+        context,
+      );
+
+      // Preserve the original images so they stay attached to the voucher / payment.
       fs.mkdirSync(RECEIPTS_DIR, { recursive: true });
-      const receiptFile = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${f.ext || "bin"}`;
-      fs.writeFileSync(path.join(RECEIPTS_DIR, receiptFile), buf);
+      const documents: PendingDocument[] = parts.map((p) => {
+        const stored = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${p.f.ext || "bin"}`;
+        fs.writeFileSync(path.join(RECEIPTS_DIR, stored), p.buf);
+        return { stored_filename: stored, original_filename: p.f.name, description: p.caption };
+      });
+      const receiptFile = documents[0].stored_filename;
+      const firstName = unit[0].name;
 
       if (analysis.kind === "payment") {
         const p = analysis.payment;
@@ -411,7 +575,7 @@ export async function processInbox(onEvent?: (msg: string) => void): Promise<Inb
           paymentsDuplicate++;
           onEvent?.(`⊘ duplicate payment skipped  (ref ${p.reference}, ${p.amount}) — same as one already processed`);
         } else {
-          const r = routePayment(p, f.name, receiptFile);
+          const r = routePayment(p, firstName, receiptFile);
           recordSeenPayment(p, r.outcome, r.outcome === "paid" ? (r.invoiceNumber ?? null) : (r.pendingId ?? null));
           if (r.outcome === "paid") {
             paid++;
@@ -425,20 +589,31 @@ export async function processInbox(onEvent?: (msg: string) => void): Promise<Inb
         const proposal = analysis.voucher;
         const confidence = typeof proposal.confidence === "number" ? proposal.confidence : 0;
         if (confidence >= AUTO_BOOK_CONFIDENCE) {
-          insertVoucher(proposal, f.name, receiptFile);
+          insertVoucher(proposal, firstName, receiptFile, documents);
           booked++;
-          onEvent?.(`✓ booked  ${f.name}  (${proposal.counterparty ?? "?"}, conf ${confidence.toFixed(2)})`);
+          onEvent?.(`✓ booked  ${label}  (${proposal.counterparty ?? "?"}, conf ${confidence.toFixed(2)})`);
         } else {
-          addPending({ raw_filename: f.name, receipt_file: receiptFile, confidence, proposal });
+          addPending({
+            raw_filename: firstName,
+            receipt_file: receiptFile,
+            confidence,
+            proposal,
+            user_context: context ?? null,
+            documents,
+          });
           queued++;
-          onEvent?.(`• queued  ${f.name}  (conf ${confidence.toFixed(2)} < ${AUTO_BOOK_CONFIDENCE}) → review`);
+          onEvent?.(`• queued  ${label}  (conf ${confidence.toFixed(2)} < ${AUTO_BOOK_CONFIDENCE}) → review`);
         }
       }
-      moveRawToProcessed(f.name);
+      for (const u of unit) {
+        moveRawToProcessed(u.name);
+        deleteRawCaption(u.name);
+        deleteRawGroup(u.name);
+      }
     } catch (e) {
       const error = (e as Error).message;
-      errors.push({ file: f.name, error });
-      onEvent?.(`✗ error   ${f.name}: ${error}`);
+      errors.push({ file: label, error });
+      onEvent?.(`✗ error   ${label}: ${error}`);
     }
   }
 

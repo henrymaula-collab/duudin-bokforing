@@ -5,25 +5,59 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { chartForPrompt, STANDARD_VAT } from "./chart";
+import { getSettings } from "./db";
 import type { VoucherProposal, PaymentExtraction, DocumentAnalysis } from "./types";
 
 // Reads ANTHROPIC_API_KEY from the environment (present in Henry's shell).
 const client = new Anthropic();
 
-const SYSTEM = `You are a meticulous Finnish bookkeeper (kirjanpitäjä) for **Duudin AB**, a Finnish limited company (osakeyhtiö) that builds websites for clients.
+// Cards the bookkeeper KNOWS (settings key `known_cards`, JSON) — rendered into the
+// system prompt so the model never guesses whose card ****NNNN is.
+interface KnownCard {
+  last4: string;
+  label: string;
+  type: "company_card" | "private_card";
+}
+function knownCardsSection(): string {
+  let cards: KnownCard[] = [];
+  try {
+    cards = JSON.parse(getSettings().known_cards || "[]") as KnownCard[];
+  } catch {
+    /* malformed setting → no known cards */
+  }
+  if (cards.length === 0) return "";
+  const lines = cards
+    .map(
+      (c) =>
+        `- Card ending **${c.last4}** (${c.label}) is a ${
+          c.type === "company_card" ? "COMPANY card → payment_method \`company_card\`" : "PRIVATE card → payment_method \`private_card\`"
+        }.`,
+    )
+    .join("\n");
+  return `\n## Known cards — these are FACTS, never guess against them\n${lines}\n`;
+}
 
-You receive an image or PDF of a single receipt or purchase invoice. Read it carefully and produce a correct double-entry bookkeeping voucher (tosite) using Finnish accounting rules, then call the \`record_voucher\` tool.
+function buildSystem(): string {
+  return `You are a meticulous Finnish bookkeeper (kirjanpitäjä) for **Duudin AB**, a Finnish limited company (osakeyhtiö) that builds websites for clients.
+
+You receive one or MORE images/PDFs that together document a SINGLE purchase event — e.g. a receipt alone, or a purchase invoice PLUS the card-payment confirmation, or two crops of the same document. Read everything carefully, combine the information, and produce ONE correct double-entry bookkeeping voucher (tosite) using Finnish accounting rules, then call the \`record_voucher\` tool. Never produce more than one voucher.
 
 ## Chart of accounts — use ONLY these account numbers
 ${chartForPrompt()}
+${knownCardsSection()}
+## Owner context — if provided, it is authoritative
+The user message may include a section "Ägarens kontext" — free-text from the business owner about this document (what it is, which card paid it, business purpose). It OVERRIDES anything you would otherwise infer from the image, and resolves ambiguity: when the owner's context settles a question, do not lower confidence for it.
 
-## Rules
+## Rules${SYSTEM_TAIL}`;
+}
+
+const SYSTEM_TAIL = `
 - Amounts in EUR. Read the total (incl. VAT), the net, and the VAT amount from the receipt. The current Finnish standard VAT rate is ${STANDARD_VAT}% (raised from 24% on 1.9.2024); receipts may also show 14% or 10%.
 - Double entry: total debits MUST equal total credits. Build \`entries\` so they balance to the cent.
 - Deductible input VAT: if the purchase serves the business, debit **1763 Arvonlisäverosaamiset** for the VAT amount. VAT deductibility follows the business purpose — it is NOT affected by who paid.
 - The payment method decides the COUNTER-account (the credit side), never the VAT:
   - private_card → credit **2941 Velat osakkaille** (the company owes the shareholder who paid privately)
-  - company_card → credit **2949 Muut lyhytaikaiset velat**
+  - company_card → credit **1910 Pankkitili 1** (the company card is a DEBIT card drawing straight from the bank account — no clearing liability)
   - bank → credit **1910 Pankkitili 1**
   - cash → credit **1900 Käteisvarat**
   - unknown → make your best guess and lower confidence
@@ -73,29 +107,45 @@ const RECORD_VOUCHER_TOOL: Anthropic.Tool = {
   },
 };
 
-export async function proposeVoucher(base64: string, mediaType: string): Promise<VoucherProposal> {
-  const isPdf = mediaType === "application/pdf";
-  const fileBlock = isPdf
-    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: base64 } }
-    : { type: "image", source: { type: "base64", media_type: mediaType, data: base64 } };
+// One document to feed the model. Several docs = several file blocks in ONE message
+// (multiple images of the same purchase event → one voucher).
+export interface DocInput {
+  base64: string;
+  mediaType: string;
+}
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function fileBlockFor(d: DocInput): any {
+  return d.mediaType === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: d.base64 } }
+    : { type: "image", source: { type: "base64", media_type: d.mediaType, data: d.base64 } };
+}
+
+// Build the user-message content: all file blocks + the instruction, with the
+// owner's free-text context (if any) clearly delimited.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function buildContent(docs: DocInput[], instruction: string, userContext?: string): any[] {
+  const ctx = (userContext ?? "").trim();
+  const text = ctx
+    ? `${instruction}\n\nÄgarens kontext (auktoritativ — går före vad bilden antyder):\n"""\n${ctx}\n"""`
+    : instruction;
+  return [...docs.map(fileBlockFor), { type: "text", text }];
+}
+
+export async function proposeVoucher(base64: string, mediaType: string): Promise<VoucherProposal> {
   const msg = await client.messages.create({
     model: "claude-opus-4-8",
     max_tokens: 4096,
-    system: SYSTEM,
+    system: buildSystem(),
     tools: [RECORD_VOUCHER_TOOL],
     tool_choice: { type: "tool", name: "record_voucher" },
     messages: [
       {
         role: "user",
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        content: [
-          fileBlock as any,
-          {
-            type: "text",
-            text: "Bokför detta kvitto. Läs varje rad noggrant och returnera ett balanserat verifikat via record_voucher.",
-          },
-        ],
+        content: buildContent(
+          [{ base64, mediaType }],
+          "Bokför detta kvitto. Läs varje rad noggrant och returnera ett balanserat verifikat via record_voucher.",
+        ),
       },
     ],
   });
@@ -143,38 +193,35 @@ const RECORD_PAYMENT_TOOL: Anthropic.Tool = {
   },
 };
 
-const SYSTEM_WITH_PAYMENTS = `${SYSTEM}
+function buildSystemWithPayments(): string {
+  return `${buildSystem()}
 
 ## Before anything else: is this a purchase receipt or a PAYMENT CONFIRMATION?
 Most images are purchase receipts (we bought something) → call \`record_voucher\` as described above.
 But some images are **payment confirmations**: a bank or payment-app screenshot showing that one of OUR OWN sales invoices was paid by a customer. Tell-tale signs: it shows a **reference number** (viitenumero / viite / referens), a paid **amount**, a **payer/maksaja**, and a date; it looks like an incoming bank transfer / tilisiirto notification, not a store or vendor purchase receipt for goods or services.
 - If it is a payment confirmation → call \`record_payment\` (extract the reference number as DIGITS ONLY, plus amount, payer, the payment date, and the bank **archive code** (arkistointitunnus / arkiveringskod) if shown). A single payment is sometimes sent as TWO screenshots (the top of the confirmation and the scrolled-down details) — just read whatever this one image shows; the app de-duplicates them by reference + amount.
+- NB: a confirmation that WE paid a vendor (money going OUT — a card charge, an outgoing transfer) is NOT \`record_payment\`. It is evidence for a purchase → treat it together with any other provided document as ONE purchase event and call \`record_voucher\`.
 - Otherwise → call \`record_voucher\`.
 Call exactly ONE of the two tools.`;
+}
 
-export async function analyzeDocument(base64: string, mediaType: string): Promise<DocumentAnalysis> {
-  const isPdf = mediaType === "application/pdf";
-  const fileBlock = isPdf
-    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: base64 } }
-    : { type: "image", source: { type: "base64", media_type: mediaType, data: base64 } };
-
+export async function analyzeDocument(docs: DocInput[], userContext?: string): Promise<DocumentAnalysis> {
   const msg = await client.messages.create({
     model: "claude-opus-4-8",
     max_tokens: 4096,
-    system: SYSTEM_WITH_PAYMENTS,
+    system: buildSystemWithPayments(),
     tools: [RECORD_VOUCHER_TOOL, RECORD_PAYMENT_TOOL],
     tool_choice: { type: "any" },
     messages: [
       {
         role: "user",
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        content: [
-          fileBlock as any,
-          {
-            type: "text",
-            text: "Analysera detta dokument. Är det ett inköpskvitto eller en betalningsbekräftelse för en av våra utgående fakturor? Anropa rätt verktyg.",
-          },
-        ],
+        content: buildContent(
+          docs,
+          docs.length > 1
+            ? "Analysera dessa dokument — de hör till EN och samma händelse. Är det ett inköp (kvitto/faktura, ev. med betalningsbevis) eller en betalningsbekräftelse för en av våra utgående fakturor? Anropa rätt verktyg, exakt en gång."
+            : "Analysera detta dokument. Är det ett inköpskvitto eller en betalningsbekräftelse för en av våra utgående fakturor? Anropa rätt verktyg.",
+          userContext,
+        ),
       },
     ],
   });

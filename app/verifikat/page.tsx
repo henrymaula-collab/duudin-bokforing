@@ -130,21 +130,37 @@ export default function VerifikatPage() {
                         </table>
                       </div>
 
-                      {/* Receipt thumbnail */}
-                      {v.receipt_path ? (
+                      {/* Attached documents — one event can have several (faktura + betalningsbevis) */}
+                      {(v.documents?.length ?? 0) > 0 || v.receipt_path ? (
                         <div>
-                          <p className="mb-1.5 text-xs font-medium text-content-secondary">Kvitto</p>
-                          <a
-                            href={`/api/receipt-image?file=${encodeURIComponent(v.receipt_path)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <img
-                              src={`/api/receipt-image?file=${encodeURIComponent(v.receipt_path)}`}
-                              alt="Kvittobild"
-                              className="w-[120px] rounded-lg border border-border hover:opacity-80 transition-opacity"
-                            />
-                          </a>
+                          <p className="mb-1.5 text-xs font-medium text-content-secondary">
+                            {(v.documents?.length ?? 0) > 1 ? `Dokument · ${v.documents!.length}` : "Kvitto"}
+                          </p>
+                          <div className="flex flex-wrap gap-3">
+                            {(v.documents?.length
+                              ? v.documents
+                              : [{ id: 0, stored_filename: v.receipt_path!, description: null }]
+                            ).map((doc) => (
+                              <div key={doc.id} className="w-[120px]">
+                                <a
+                                  href={`/api/receipt-image?file=${encodeURIComponent(doc.stored_filename)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  <img
+                                    src={`/api/receipt-image?file=${encodeURIComponent(doc.stored_filename)}`}
+                                    alt="Kvittobild"
+                                    className="w-[120px] rounded-lg border border-border hover:opacity-80 transition-opacity"
+                                  />
+                                </a>
+                                {doc.description ? (
+                                  <p className="mt-1 line-clamp-2 text-[10px] leading-tight text-content-tertiary" title={doc.description}>
+                                    {doc.description}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       ) : null}
 

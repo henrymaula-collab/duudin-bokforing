@@ -98,6 +98,37 @@ opens Duudin in its own window, and stops the server when you close it. This is
 a personal convenience and is **not** part of the repo (its launcher hardcodes
 an absolute path). Ask the maintainer for the launcher template if you want it.
 
+## Backup & återställning
+
+When `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` are set, the app backs up
+automatically **once per day on open** (throttle key `last_backup_run`; the
+Arkiv page has a "Säkerhetskopiera nu" button to run it immediately):
+
+- **Bucket `duudin-backup`** (private, created automatically) receives
+  `receipts/<file>` + `processed/<file>` (every receipt image, incremental by
+  name) and `db/duudin-latest.db` (a consistent `VACUUM INTO` snapshot) plus one
+  dated `db/duudin-YYYY-MM-DD.db` per ISO week as history.
+- **Local mirror** `~/DuudinBackup/duudin-latest.db` — a second copy outside the
+  repo that Time Machine / iCloud can pick up.
+
+**Restore** (new machine or lost `data/`): clone the repo, then download from
+the bucket — `db/duudin-latest.db` → `data/duudin.db`, everything under
+`receipts/` → `data/receipts/`, everything under `processed/` →
+`data/processed/` — and start the app. Quick snippet (Node, with the same env):
+
+```js
+import { createClient } from "@supabase/supabase-js";
+import fs from "node:fs";
+const s = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+const get = async (p, out) => fs.writeFileSync(out, Buffer.from(await (await s.storage.from("duudin-backup").download(p)).data.arrayBuffer()));
+await get("db/duudin-latest.db", "data/duudin.db");
+for (const dir of ["receipts", "processed"]) {
+  fs.mkdirSync(`data/${dir}`, { recursive: true });
+  for (const o of (await s.storage.from("duudin-backup").list(dir, { limit: 1000 })).data ?? [])
+    await get(`${dir}/${o.name}`, `data/${dir}/${o.name}`);
+}
+```
+
 ## Known limitations (pilot)
 
 - **Single-tenant.** One set of books per install — there is no login or

@@ -60,11 +60,23 @@ export type DocumentAnalysis =
   | { kind: "voucher"; voucher: VoucherProposal }
   | { kind: "payment"; payment: PaymentExtraction };
 
+// One attached document (image/PDF) on a voucher. A single bookkeeping event can
+// have SEVERAL — e.g. the purchase invoice AND the card-payment confirmation
+// (industry standard: a tosite can hold many liitteet).
+export interface VoucherDocument {
+  id: number;
+  stored_filename: string; // filename in data/receipts/
+  original_filename?: string | null; // name it arrived with (upload / Telegram)
+  description?: string | null; // user-provided caption/context for THIS document
+  kind?: string | null; // "receipt" | "invoice" | "payment" | null
+}
+
 export interface SavedVoucher extends VoucherProposal {
   id: number;
   created_at: string;
   receipt_filename?: string | null;
-  receipt_path?: string | null; // stored receipt image filename in data/receipts/
+  receipt_path?: string | null; // legacy single-image pointer (first document)
+  documents?: VoucherDocument[]; // all attached documents
 }
 
 // App settings (company identity, VAT, defaults) — stored as key/value in SQLite.

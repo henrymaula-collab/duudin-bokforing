@@ -11,6 +11,9 @@
 # env files (the ANTHROPIC_API_KEY lives in the shell env / .env.local, never in git)
 .env*.local
 
+# supabase CLI workspace (nothing hand-written lives here)
+/supabase/.temp/
+
 # misc
 .DS_Store
 next-env.d.ts

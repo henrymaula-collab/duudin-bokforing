@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Account, VoucherProposal, SavedVoucher, PaymentExtraction } from "@/lib/types";
 import type { RawFile, PendingVoucher, PendingPayment } from "@/lib/inbox";
 import type { Invoice } from "@/lib/invoices";
@@ -194,6 +194,27 @@ export default function KvittonPage() {
     }
   }
 
+  // Re-run the LIVE proposal with extra owner context (the file is already stored).
+  const rerunLive = useCallback(
+    async (context: string) => {
+      if (!receiptFile) return;
+      setError(null);
+      const r = await fetch("/api/receipts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ receiptFile, context }),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        setError(d.error || "Omkörningen misslyckades.");
+        return;
+      }
+      if (d.kind === "voucher") setProposal(d.proposal as VoucherProposal);
+      else setError("AI:n tolkar nu dokumentet som en betalningsbekräftelse — släpp bilden i \"Bokför nu\" igen för betalningsflödet.");
+    },
+    [receiptFile],
+  );
+
   // ── Review queue actions ──────────────────────────────────────────────
   async function approvePending(id: number, p: VoucherProposal) {
     const r = await fetch(`/api/pending/${id}`, {
@@ -208,6 +229,20 @@ export default function KvittonPage() {
   async function rejectPending(id: number) {
     await fetch(`/api/pending/${id}`, { method: "DELETE" });
     loadPending();
+  }
+  // Re-run a QUEUED proposal with extra owner context — all attached documents are
+  // sent to the AI in one call, and the updated proposal lands back in the queue.
+  async function rerunPending(id: number, context: string) {
+    const r = await fetch(`/api/pending/${id}/rerun`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ context }),
+    });
+    if (r.ok) await loadPending();
+    else {
+      const d = await r.json().catch(() => ({}));
+      setError(d.error || "Omkörningen misslyckades.");
+    }
   }
 
   // ── Payment review queue actions ──────────────────────────────────────
@@ -276,6 +311,7 @@ export default function KvittonPage() {
             if (previewUrl) URL.revokeObjectURL(previewUrl);
             setPreviewUrl(null);
           }}
+          onRerun={receiptFile ? rerunLive : undefined}
         />
       ) : null}
 
@@ -361,13 +397,26 @@ export default function KvittonPage() {
             <div key={p.id} className="space-y-1.5">
               <p className="px-1 text-xs text-content-tertiary">
                 Säkerhet {Math.round((p.confidence ?? 0) * 100)} %
+                {p.documents.length > 1 ? ` · ${p.documents.length} dokument` : ""}
               </p>
               <VoucherProposalCard
                 proposal={p.proposal}
                 previewUrl={p.receipt_file ? `/api/receipt-image?file=${encodeURIComponent(p.receipt_file)}` : null}
+                previewUrls={p.documents.map((d) => `/api/receipt-image?file=${encodeURIComponent(d.stored_filename)}`)}
+                priorContext={p.user_context}
                 accounts={accounts}
                 onApprove={(prop) => approvePending(p.id, prop)}
                 onDiscard={() => rejectPending(p.id)}
+                onRerun={(ctx) => rerunPending(p.id, ctx)}
+                attachSlot={
+                  <AttachControls
+                    pendingId={p.id}
+                    rawFiles={rawFiles}
+                    onDone={async () => {
+                      await Promise.all([loadPending(), loadRaw()]);
+                    }}
+                  />
+                }
               />
             </div>
           ))}
@@ -397,6 +446,91 @@ export default function KvittonPage() {
         <h3 className="px-1 text-sm font-semibold text-content-secondary">Senast bokfört</h3>
         <VoucherList vouchers={vouchers.slice(0, 8)} />
       </section>
+    </div>
+  );
+}
+
+// Attach one more document (the payment screenshot, another crop of the invoice…)
+// to a queued proposal — same bookkeeping event, so it must NOT become its own
+// booking. Upload a file, or consume one waiting in the hög.
+function AttachControls({
+  pendingId,
+  rawFiles,
+  onDone,
+}: {
+  pendingId: number;
+  rawFiles: RawFile[];
+  onDone: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function uploadFile(f: File) {
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", f);
+      await fetch(`/api/pending/${pendingId}/attach`, { method: "POST", body: fd });
+      await onDone();
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function attachRaw(name: string) {
+    setBusy(true);
+    try {
+      await fetch(`/api/pending/${pendingId}/attach`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rawName: name }),
+      });
+      await onDone();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => fileRef.current?.click()}
+        className="rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-content-secondary transition hover:bg-surface-muted disabled:opacity-40"
+      >
+        {busy ? "Bifogar…" : "+ Bifoga dokument"}
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        className="hidden"
+        accept="image/*,application/pdf"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) uploadFile(f);
+          e.target.value = "";
+        }}
+      />
+      {rawFiles.length > 0 ? (
+        <select
+          disabled={busy}
+          defaultValue=""
+          onChange={(e) => {
+            if (e.target.value) attachRaw(e.target.value);
+            e.target.value = "";
+          }}
+          className="rounded-lg border border-border bg-surface px-2 py-1 text-xs text-content-secondary disabled:opacity-40"
+        >
+          <option value="" disabled>
+            …från högen
+          </option>
+          {rawFiles.map((f) => (
+            <option key={f.name} value={f.name}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      ) : null}
     </div>
   );
 }

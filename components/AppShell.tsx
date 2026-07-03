@@ -31,6 +31,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     paymentsQueued: number;
     paymentsDuplicate: number;
   } | null>(null);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,6 +53,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         }
       } catch {
         /* never block the UI on receipt syncing */
+      }
+    })();
+
+    // Daily cloud backup (DB snapshot + new receipt images → Supabase Storage).
+    // Fire-and-forget; throttled server-side to once per day.
+    (async () => {
+      try {
+        const d = await post("/api/backup");
+        if (cancelled || !d?.ran || !d.summary) return;
+        const { uploadedImages = 0, dbUploaded = false } = d.summary;
+        if (uploadedImages > 0 || dbUploaded) {
+          setBackupNotice(
+            `Säkerhetskopia klar — ${uploadedImages ? `${uploadedImages} ny${uploadedImages === 1 ? "" : "a"} bild${uploadedImages === 1 ? "" : "er"} + ` : ""}databas uppladdad.`,
+          );
+        }
+      } catch {
+        /* never block the UI on backups */
       }
     })();
 
@@ -142,6 +160,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="flex-1 bg-page p-6">{children}</main>
       </div>
+
+      {/* Daily backup notice */}
+      {backupNotice && !inboxNotice && (
+        <div className="fixed bottom-5 right-5 z-50 w-80 rounded-xl border border-border bg-surface p-4 shadow-lg">
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-[13px] text-content-secondary">{backupNotice}</p>
+            <button
+              onClick={() => setBackupNotice(null)}
+              aria-label="Stäng"
+              className="-mr-1 -mt-1 rounded p-1 text-content-tertiary hover:bg-surface-muted hover:text-content"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Weekly auto-run notice — shown when the hög was booked on open */}
       {inboxNotice && (

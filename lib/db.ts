@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import fs from "node:fs";
 import { CHART } from "./chart";
-import type { Account, SavedVoucher, Settings, VoucherProposal } from "./types";
+import type { Account, SavedVoucher, Settings, VoucherDocument, VoucherProposal } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "duudin.db");
@@ -41,6 +41,9 @@ const DEFAULT_SETTINGS: Settings = {
   penalty_interest_default: "", // viivästyskorko % prefilled on new invoices (e.g. "8")
   complaint_days_default: "", // huomautusaika in days (e.g. "8")
   due_days_default: "14", // default payment terms in days (e.g. "14")
+  // Cards the AI bookkeeper knows as FACTS (JSON array of {last4,label,type}).
+  // Prevents guessing: ****8312 is Duudin AB's Holvi company debit card, NOT private.
+  known_cards: '[{"last4":"8312","label":"Holvi Kostnadskort (Virtual Debit)","type":"company_card"}]',
 };
 
 // Cache the connection across Next.js dev hot-reloads.
@@ -90,6 +93,16 @@ function init(): DatabaseSync {
       vat_rate     REAL
     );
     CREATE INDEX IF NOT EXISTS idx_entries_voucher ON voucher_entries(voucher_id);
+    CREATE TABLE IF NOT EXISTS voucher_documents (
+      id                INTEGER PRIMARY KEY AUTOINCREMENT,
+      voucher_id        INTEGER NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+      stored_filename   TEXT NOT NULL,
+      original_filename TEXT,
+      description       TEXT,
+      kind              TEXT,
+      created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_documents_voucher ON voucher_documents(voucher_id);
     CREATE TABLE IF NOT EXISTS settings (
       key   TEXT PRIMARY KEY,
       value TEXT
@@ -108,6 +121,15 @@ function migrate(db: DatabaseSync): void {
   if (!cols.includes("receipt_path")) {
     db.exec("ALTER TABLE vouchers ADD COLUMN receipt_path TEXT");
   }
+  // Backfill voucher_documents from the legacy single-image columns (idempotent:
+  // only vouchers that have an image but no document rows yet).
+  db.exec(`
+    INSERT INTO voucher_documents (voucher_id, stored_filename, original_filename, kind)
+    SELECT v.id, v.receipt_path, v.receipt_filename, 'receipt'
+    FROM vouchers v
+    WHERE v.receipt_path IS NOT NULL AND v.receipt_path != ''
+      AND NOT EXISTS (SELECT 1 FROM voucher_documents d WHERE d.voucher_id = v.id);
+  `);
 }
 
 function seedAccounts(db: DatabaseSync): void {
@@ -154,8 +176,30 @@ export function saveSettings(partial: Settings): void {
   db.prepare("COMMIT").run();
 }
 
-export function insertVoucher(p: VoucherProposal, receiptFilename?: string, receiptPath?: string): number {
+// A document to attach when inserting a voucher (see VoucherDocument in types).
+export interface VoucherDocumentInput {
+  stored_filename: string;
+  original_filename?: string | null;
+  description?: string | null;
+  kind?: string | null;
+}
+
+export function insertVoucher(
+  p: VoucherProposal,
+  receiptFilename?: string,
+  receiptPath?: string,
+  documents?: VoucherDocumentInput[],
+): number {
   const db = getDb();
+  // The legacy single-image columns mirror the FIRST document for back-compat.
+  const docs: VoucherDocumentInput[] =
+    documents && documents.length > 0
+      ? documents
+      : receiptPath
+        ? [{ stored_filename: receiptPath, original_filename: receiptFilename ?? null, kind: "receipt" }]
+        : [];
+  const legacyPath = receiptPath ?? docs[0]?.stored_filename ?? null;
+  const legacyName = receiptFilename ?? docs[0]?.original_filename ?? null;
   db.prepare("BEGIN").run();
   try {
     const res = db
@@ -171,8 +215,8 @@ export function insertVoucher(p: VoucherProposal, receiptFilename?: string, rece
         p.total_gross,
         p.payment_method,
         p.notes ?? null,
-        receiptFilename ?? null,
-        receiptPath ?? null,
+        legacyName,
+        legacyPath,
       );
     const voucherId = Number(res.lastInsertRowid);
     const entryStmt = db.prepare(
@@ -180,6 +224,12 @@ export function insertVoucher(p: VoucherProposal, receiptFilename?: string, rece
     );
     for (const e of p.entries) {
       entryStmt.run(voucherId, e.account, e.account_name, e.debit || 0, e.credit || 0, e.vat_rate ?? null);
+    }
+    const docStmt = db.prepare(
+      "INSERT INTO voucher_documents (voucher_id, stored_filename, original_filename, description, kind) VALUES (?, ?, ?, ?, ?)",
+    );
+    for (const d of docs) {
+      docStmt.run(voucherId, d.stored_filename, d.original_filename ?? null, d.description ?? null, d.kind ?? null);
     }
     db.prepare("COMMIT").run();
     return voucherId;
@@ -210,10 +260,21 @@ export function deleteVoucher(id: number): void {
   }
 }
 
+export function getVoucherDocuments(voucherId: number): VoucherDocument[] {
+  return getDb()
+    .prepare(
+      "SELECT id, stored_filename, original_filename, description, kind FROM voucher_documents WHERE voucher_id = ? ORDER BY id",
+    )
+    .all(voucherId) as unknown as VoucherDocument[];
+}
+
 export function getVouchers(): SavedVoucher[] {
   const db = getDb();
   const vouchers = db.prepare("SELECT * FROM vouchers ORDER BY date DESC, id DESC").all() as Array<Record<string, unknown>>;
   const entryStmt = db.prepare("SELECT account, account_name, debit, credit, vat_rate FROM voucher_entries WHERE voucher_id = ?");
+  const docStmt = db.prepare(
+    "SELECT id, stored_filename, original_filename, description, kind FROM voucher_documents WHERE voucher_id = ? ORDER BY id",
+  );
   return vouchers.map((v) => ({
     id: v.id as number,
     date: v.date as string,
@@ -227,6 +288,7 @@ export function getVouchers(): SavedVoucher[] {
     created_at: v.created_at as string,
     receipt_filename: (v.receipt_filename as string) ?? null,
     receipt_path: (v.receipt_path as string) ?? null,
+    documents: docStmt.all(v.id as number) as unknown as VoucherDocument[],
     entries: entryStmt.all(v.id as number).map((e) => {
       const row = e as Record<string, unknown>;
       return {
