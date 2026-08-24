@@ -42,7 +42,7 @@ interface ArchiveData {
   invoices: ArchiveInvoice[];
   images: number;
   pending: { vouchers: number; payments: number };
-  backup: { configured: boolean; lastRun: string | null };
+  backup: { configured: boolean; supabase: boolean; neon: boolean; lastRun: string | null };
 }
 
 interface BackupSummary {
@@ -51,6 +51,15 @@ interface BackupSummary {
   dbUploaded: boolean;
   weeklySnapshot: boolean;
   dbSnapshotCount: number;
+  // The Neon leg runs independently of Supabase — null when it is not configured.
+  neon: {
+    configured: boolean;
+    dbUploaded: boolean;
+    uploadedImages: number;
+    dbSnapshotCount: number;
+    mirroredTables: number;
+    mirroredRows: number;
+  } | null;
   errors: string[];
 }
 
@@ -97,16 +106,27 @@ export default function ArkivPage() {
       if (!d?.ran || !d.summary) {
         setBackupMsg(
           d?.reason === "not-configured"
-            ? "Backup är inte konfigurerad — sätt SUPABASE_URL och SUPABASE_SERVICE_ROLE_KEY i .env.local."
+            ? "Backup är inte konfigurerad — sätt SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY och/eller NEON_DATABASE_URL_UNPOOLED i .env.local."
             : "Kunde inte köra säkerhetskopieringen.",
         );
       } else {
         const s = d.summary;
         const parts = [
-          `${s.uploadedImages} ny${s.uploadedImages === 1 ? "" : "a"} bild${s.uploadedImages === 1 ? "" : "er"} uppladdad${s.uploadedImages === 1 ? "" : "e"}`,
-          s.dbUploaded ? "databasen uppladdad" : "databasen kunde INTE laddas upp",
-          `${s.dbSnapshotCount} veckokopi${s.dbSnapshotCount === 1 ? "a" : "or"} i molnet`,
+          `Supabase: ${s.uploadedImages} ny${s.uploadedImages === 1 ? "" : "a"} bild${s.uploadedImages === 1 ? "" : "er"}, ${
+            s.dbUploaded ? "databasen uppladdad" : "databasen kunde INTE laddas upp"
+          }, ${s.dbSnapshotCount} veckokopi${s.dbSnapshotCount === 1 ? "a" : "or"}`,
         ];
+        // Only mention Neon when it is actually a target, so a Supabase-only
+        // install reads exactly as it did before.
+        if (s.neon?.configured) {
+          parts.push(
+            `Neon: ${s.neon.uploadedImages} ny${s.neon.uploadedImages === 1 ? "" : "a"} bild${
+              s.neon.uploadedImages === 1 ? "" : "er"
+            }, ${s.neon.dbUploaded ? "databasen uppladdad" : "databasen kunde INTE laddas upp"}, ${
+              s.neon.dbSnapshotCount
+            } veckokopi${s.neon.dbSnapshotCount === 1 ? "a" : "or"}, ${s.neon.mirroredRows} rader speglade`,
+          );
+        }
         setBackupMsg(`Klart — ${parts.join(" · ")}.${s.errors.length ? ` ${s.errors.length} fel (se serverloggen).` : ""}`);
         load(); // refresh "Senaste backup" in the header
       }
@@ -118,6 +138,13 @@ export default function ArkivPage() {
   }
 
   const backup = data?.backup;
+  // Name the targets that are actually live, so the card never claims a copy
+  // that is not being written. The local mirror always runs alongside them.
+  const backupTargets = [
+    ...(backup?.supabase ? ["Supabase"] : []),
+    ...(backup?.neon ? ["Neon"] : []),
+    "lokal spegel",
+  ].join(" + ");
   const lastRunLabel = backup?.lastRun ? backup.lastRun.slice(0, 10) : "Aldrig";
 
   return (
@@ -167,7 +194,7 @@ export default function ArkivPage() {
         <Stat
           label="Senaste backup"
           value={lastRunLabel}
-          sub={backup ? (backup.configured ? "Supabase + lokal spegel" : "Ej konfigurerad") : undefined}
+          sub={backup ? (backup.configured ? backupTargets : "Ej konfigurerad") : undefined}
         />
       </div>
 
