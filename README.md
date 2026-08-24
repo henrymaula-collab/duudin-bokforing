@@ -100,16 +100,31 @@ an absolute path). Ask the maintainer for the launcher template if you want it.
 
 ## Backup & återställning
 
-When `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` are set, the app backs up
-automatically **once per day on open** (throttle key `last_backup_run`; the
-Arkiv page has a "Säkerhetskopiera nu" button to run it immediately):
+The app backs up automatically **once per day on open** (throttle key
+`last_backup_run`; the Arkiv page has a "Säkerhetskopiera nu" button to run it
+immediately). One `VACUUM INTO` snapshot per run is taken up front and handed to
+every target, so they always hold the same bytes. Targets are **independent** —
+each is skipped when its env is missing, and a failure in one never aborts the
+others:
 
-- **Bucket `duudin-backup`** (private, created automatically) receives
+- **Supabase Storage**, bucket `duudin-backup` (private, created automatically;
+  needs `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`) receives
   `receipts/<file>` + `processed/<file>` (every receipt image, incremental by
-  name) and `db/duudin-latest.db` (a consistent `VACUUM INTO` snapshot) plus one
-  dated `db/duudin-YYYY-MM-DD.db` per ISO week as history.
-- **Local mirror** `~/DuudinBackup/duudin-latest.db` — a second copy outside the
+  name) and `db/duudin-latest.db` plus one dated `db/duudin-YYYY-MM-DD.db` per
+  ISO week as history.
+- **Neon Postgres** (needs `NEON_DATABASE_URL_UNPOOLED`; see
+  `lib/backup-neon.ts`) holds the same bytes in `backup.snapshots` (`kind`
+  `latest` + one `weekly` row per ISO week) and `backup.images`, and *also*
+  rebuilds a `mirror.<table>` copy of every SQLite table so the books can be
+  queried with plain SQL without restoring anything. Supabase pauses a free
+  project after ~7 days idle; Neon only suspends the compute, so this copy keeps
+  working through long quiet stretches.
+- **Local mirror** `~/DuudinBackup/duudin-latest.db` — a third copy outside the
   repo that Time Machine / iCloud can pick up.
+
+Note the asymmetry: the `mirror.*` schema is a **convenience, not the safety
+net** — it carries no receipt images and a restore from it would be a
+reconstruction. Restore from the snapshot bytes.
 
 **Restore** (new machine or lost `data/`): clone the repo, then download from
 the bucket — `db/duudin-latest.db` → `data/duudin.db`, everything under
@@ -128,6 +143,26 @@ for (const dir of ["receipts", "processed"]) {
     await get(`${dir}/${o.name}`, `data/${dir}/${o.name}`);
 }
 ```
+
+Or the same from Neon (`@neondatabase/serverless`, with `NEON_DATABASE_URL_UNPOOLED`):
+
+```js
+import { Pool } from "@neondatabase/serverless";
+import fs from "node:fs";
+const pool = new Pool({ connectionString: process.env.NEON_DATABASE_URL_UNPOOLED });
+const cl = await pool.connect();
+const snap = (await cl.query("SELECT bytes FROM backup.snapshots WHERE kind='latest'")).rows[0];
+fs.writeFileSync("data/duudin.db", Buffer.from(snap.bytes));
+for (const r of (await cl.query("SELECT folder, name, bytes FROM backup.images")).rows) {
+  fs.mkdirSync(`data/${r.folder}`, { recursive: true });
+  fs.writeFileSync(`data/${r.folder}/${r.name}`, Buffer.from(r.bytes));
+}
+cl.release(); await pool.end();
+```
+
+Verify a restored snapshot before trusting it: `sqlite3 data/duudin.db "pragma
+integrity_check"` should say `ok`, and the `sha256` column next to the bytes
+lets you confirm the download was not truncated.
 
 ## Known limitations (pilot)
 
