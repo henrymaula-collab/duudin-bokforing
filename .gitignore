@@ -19,3 +19,8 @@
 next-env.d.ts
 *.tsbuildinfo
 .vercel
+
+# Sensitive local notes, never publish
+HANDOFF.md
+CONTEXT-HANDOFF.md
+*.local.md
